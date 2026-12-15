@@ -64,7 +64,7 @@ fs.writeFileSync(
     'Les modules natifs (libnut, uiohook) doivent être compilés sur l’OS cible.',
     'Ne pas cross-compiler mac/linux depuis Windows.',
     '',
-    'Discord: LuLune0193'
+    'Discord: lulunegmd'
   ].join('\n') + '\n',
   'utf8'
 );
