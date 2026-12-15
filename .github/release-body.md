@@ -1,3 +1,9 @@
+## What's new in 2.0.0
+- **Clicker fixed**: the edge stop (40 px on every screen border) was ON by default and silently stopped clicking — now OFF. Hold % (duty cycle) is really applied, timing is steadier, and the Start button no longer gets clicked by the clicker itself (2 s countdown).
+- **Hotkey conflicts shown**: if F6 is already taken by another app, the app tells you.
+- **Compact bar** (BlurAutoClicker style) — ═ button in the title bar. The normal interface is still there.
+- **Update banner** linked to GitHub releases, **new logo**, calmer look.
+
 ## Install
 
 ### Windows (recommended)

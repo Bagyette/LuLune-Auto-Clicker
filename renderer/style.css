@@ -1874,3 +1874,61 @@ body.ui-minimal #view-settings.active {
 }
 body.ui-minimal #view-advanced.active .grid2 { display: none !important; }
 body.ui-minimal #body { justify-content: center; }
+
+
+/* ============ v2: compact BlurAutoClicker-style bar ============ */
+#titlebar-logo { width: 18px; height: 18px; vertical-align: -4px; margin-right: 7px; border-radius: 5px; }
+.warn { color: #f5b942; font-weight: 600; }
+.accent-text { color: var(--green-bright); }
+
+#update-banner {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; font-size: 12px; color: var(--text);
+  border-top: 1px solid rgba(255,255,255,0.06);
+  background: color-mix(in srgb, var(--green) 10%, #10131a);
+  flex: 0 0 auto;
+}
+#update-banner.hidden { display: none; }
+#update-banner-text { flex: 1 1 auto; }
+#update-banner button {
+  border: none; border-radius: 8px; padding: 5px 10px; font: inherit; font-weight: 700; cursor: pointer;
+  background: var(--green); color: #07130b;
+}
+#update-banner button.ghost { background: rgba(255,255,255,0.07); color: var(--text); font-weight: 600; }
+#update-banner button:hover { filter: brightness(1.1); }
+
+body.ui-compact .ambient,
+body.ui-compact #view-simple .status-panel { display: none !important; }
+body.ui-compact #body { padding: 8px 10px 0; overflow: hidden; }
+body.ui-compact #titlebar { padding: 5px 10px; }
+body.ui-compact #view-simple .panel.row-panel {
+  padding: 6px 8px; gap: 6px; flex-wrap: nowrap; margin: 0 0 8px;
+}
+body.ui-compact #view-simple .field {
+  flex-direction: row; align-items: center; gap: 6px; min-width: 0;
+}
+body.ui-compact #view-simple .field label { font-size: 12px; white-space: nowrap; color: var(--text); }
+body.ui-compact #view-simple .field input[type=number],
+body.ui-compact #view-simple .field input[type=text] { height: 30px; padding: 4px 8px; min-width: 0; }
+body.ui-compact #view-simple #cps-input { width: 70px; }
+body.ui-compact #view-simple .dropdown-btn { height: 30px; padding: 4px 10px; white-space: nowrap; }
+body.ui-compact #view-simple .hotkey-field { min-width: 120px; }
+body.ui-compact #view-simple .stepper { height: 30px; min-width: 70px; }
+body.ui-compact #view-simple .stepper input { width: 40px; }
+body.ui-compact #view-simple .toggle-icon-btn { height: 30px; width: 34px; padding: 0; }
+body.ui-compact #view-simple .segmented button { padding: 5px 12px; }
+body.ui-compact #statusbar { padding: 6px 12px; }
+body.ui-compact #view-simple .hotkey-field + label { display: none; }
+body.ui-compact #view-simple .field.grow { flex: 0 1 auto; }
+body.ui-compact #view-simple .row-panel > .field:has(.stepper) { margin-left: auto; }
+body.ui-compact #view-simple .row-panel > .field:has(.stepper) ~ .field:has(.stepper) { margin-left: 0; }
+body.ui-compact #view-simple .panel + .panel { margin-top: 0 !important; }
+body.ui-compact #view-simple { gap: 0 !important; }
+
+/* ============ v2: calmer, more minimal look ============ */
+.ambient { display: none !important; }
+#titlebar::after { animation: none; background: linear-gradient(90deg, transparent, var(--green-soft), transparent); opacity: .55; }
+#titlebar-title .accent { animation: none; background: none; color: var(--green-bright); -webkit-background-clip: initial; background-clip: initial; }
+.panel { box-shadow: none; }
+.panel:hover { box-shadow: none; }
+.status-panel::before { display: none; }

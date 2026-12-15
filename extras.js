@@ -25,6 +25,22 @@ const GAME_PRESETS = [
 
 const CHANGELOG = [
   {
+    v: '2.0.0',
+    title: 'Clicker fixed, compact bar, new logo',
+    items: [
+      'Clicker fixed: the "edge stop" (40 px on every screen border) was ON by default and silently stopped clicking — it is now OFF (corner stop stays ON).',
+      'Hold % (duty cycle) is now really applied: the button stays pressed for that share of each interval.',
+      'Start button: 2 s countdown so the clicker no longer clicks its own window (and never clicks inside the app while running).',
+      'Steadier timing: clicks are scheduled from the planned time, so the real CPS matches the setting.',
+      'Hotkeys already taken by another app (e.g. F6 used by another clicker) are now shown instead of failing silently.',
+      'Click points / macros land on the right pixel on scaled displays (125 %, 150 %…).',
+      'New compact bar (BlurAutoClicker style): title bar button or Appearance → UI mode → Compact.',
+      'Real update check against GitHub releases + update banner with "Download and install".',
+      'New logo (crescent moon + cursor) and a calmer, more minimal look.',
+      'Builds for Windows, macOS (Intel + Apple Silicon) and Linux via GitHub Actions.'
+    ]
+  },
+  {
     v: '1.4.1',
     title: 'UI polish, Discord Presence, opacity, and builds',
     items: [

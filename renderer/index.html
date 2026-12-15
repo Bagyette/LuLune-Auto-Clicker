@@ -30,8 +30,11 @@
           <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 3a1.2 1.2 0 0 1 1.2 1.2v5.1l3.4 2a1.2 1.2 0 1 1-1.2 2.1l-4-2.3a1.2 1.2 0 0 1-.6-1V6.2A1.2 1.2 0 0 1 12 5z"/></svg>
         </button>
       </div>
-      <div id="titlebar-title">LuLune <span class="accent">AutoClicker</span></div>
+      <div id="titlebar-title"><img id="titlebar-logo" src="../assets/logo.svg" alt="" />LuLune <span class="accent">AutoClicker</span></div>
       <div id="titlebar-right">
+        <button class="icon-btn" id="compact-btn" title="Compact bar / Normal interface" aria-label="Compact bar">
+          <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 8h18v2H3V8zm0 6h18v2H3v-2z"/></svg>
+        </button>
         <button class="icon-btn" id="pin-btn" title="Pin">📌</button>
         <button class="icon-btn" id="min-btn" title="Minimize">–</button>
         <button class="icon-btn" id="close-btn" title="Close">✕</button>
@@ -350,19 +353,19 @@
             <div class="settings-pane active" data-pane="general">
               <div class="panel">
                 <div class="panel-head"><span>About</span></div>
-                <p class="hint">LuLune AutoClicker v1.3 — fast clicker, macros, drawable zones, themes, and CPS overlay. Everything stays local on your PC.</p>
+                <p class="hint">LuLune AutoClicker — fast clicker, macros, drawable zones, themes, and CPS overlay. Everything stays local on your PC.</p>
                 <div class="row"><b>LuLune AutoClicker</b> <span class="platform-badge" id="platform-badge">…</span></div>
-                <div class="row">Version <b id="app-version-label">v1.3.0</b></div>
+                <div class="row">Version <b id="app-version-label">v2.0.0</b></div>
                 <div class="row"><button id="check-updates-btn" type="button">Check for updates</button></div>
               </div>
               <div class="panel">
-                <div class="panel-head"><span>What's new in v1.3.0</span></div>
+                <div class="panel-head"><span>What's new in v2.0.0</span></div>
                 <ul class="whats-new">
-                  <li><b>Live CPS + overlay badge</b> — see your speed in real time.</li>
-                  <li><b>Hold mode</b> — hold the hotkey to click, release to stop.</li>
-                  <li><b>Drawable zones</b> — on-screen rectangle to cut the clicker.</li>
-                  <li><b>Themes & background image</b> — Green / Blue / Red / Light + custom photo.</li>
-                  <li><b>Game presets</b>, import/export, shareable macros, Discord LuLune0193.</li>
+                  <li><b>Clicker fixed</b> — no more silent stops near screen edges, Hold % really applied.</li>
+                  <li><b>Compact bar</b> — BlurAutoClicker-style, via the ═ button in the title bar.</li>
+                  <li><b>Hotkey conflicts</b> — you are told when F6 is taken by another app.</li>
+                  <li><b>Update banner</b> — new versions from GitHub, one click to install.</li>
+                  <li><b>New logo</b> and a calmer look.</li>
                 </ul>
                 <p class="hint">Full details in the <b>Changelog</b> tab on the left.</p>
               </div>
@@ -566,6 +569,7 @@
                 <div class="segmented" id="uimode-segment">
                   <button data-val="normal" class="active" data-i18n="uiMode.normal">Normal</button>
                   <button data-val="minimal" data-i18n="uiMode.minimal">Minimal</button>
+                  <button data-val="compact" data-i18n="uiMode.compact">Compact</button>
                 </div>
               </div>
             </div>
@@ -667,10 +671,16 @@
       </div>
     </div>
 
+    <div id="update-banner" class="hidden">
+      <span id="update-banner-text"></span>
+      <button id="update-download-btn" type="button">Download and install</button>
+      <button id="update-changes-btn" type="button" class="ghost">Preview changes</button>
+      <button id="update-close-btn" type="button" class="ghost" aria-label="Close">✕</button>
+    </div>
     <div id="statusbar">
       <span id="statusbar-left">No active preset</span>
       <span id="statusbar-mid">Stopped • <span id="statusbar-clicks">0</span> clicks<span id="statusbar-cps-wrap"> • <span id="statusbar-livecps">0</span> CPS</span></span>
-      <span id="statusbar-right">v1.3.0</span>
+      <span id="statusbar-right">v2.0.0</span>
     </div>
   </div>
 
@@ -688,7 +698,7 @@
 
   <div id="tutorial-modal" class="modal hidden" aria-hidden="true">
     <div class="modal-card">
-      <div class="modal-kicker">Welcome · v1.3.0</div>
+      <div class="modal-kicker">Welcome · v2.0.0</div>
       <h2>LuLune AutoClicker</h2>
       <p class="hint">A short tour of the new features to get started.</p>
       <ol class="tutorial-steps">
