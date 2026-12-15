@@ -175,7 +175,7 @@
             <div class="segmented small" id="adv-duty-mode" style="display:none"><button data-val="click" class="active">Click</button><button data-val="hold">Hold</button></div>
             <div class="segmented" style="display:none"><button data-val="rate" class="active" id="adv-rate-btn">Rate</button><button data-val="interval" id="adv-interval-btn">Interval</button></div>
           </div>
-          <div class="panel">
+          <div class="panel platform-panel">
             <div class="panel-head"><span>Platform</span></div>
             <p class="hint" id="platform-hint">Compatible with Windows, macOS, and Linux.</p>
             <div class="platform-badge" id="platform-badge-adv">…</div>
@@ -343,7 +343,6 @@
               <button type="button" class="settings-tab" data-tab="appearance" data-i18n="settings.appearance">Appearance</button>
               <button type="button" class="settings-tab" data-tab="keybinds" data-i18n="settings.keybinds">Hotkeys</button>
               <button type="button" class="settings-tab" data-tab="processlist" data-i18n="settings.processlist">Processes</button>
-              <button type="button" class="settings-tab" data-tab="presets" data-i18n="settings.presets">Presets</button>
               <button type="button" class="settings-tab" data-tab="slots" data-i18n="settings.slots">Backups</button>
               <button type="button" class="settings-tab" data-tab="changelog" data-i18n="settings.changelog">Changelog</button>
               <button type="button" class="settings-tab" data-tab="maintenance" data-i18n="settings.maintenance">Maintenance</button>
@@ -619,21 +618,6 @@
               </div>
             </div>
 
-            <div class="settings-pane" data-pane="presets">
-              <div class="panel">
-                <div class="panel-head"><span>Presets</span></div>
-                <p class="hint">Save and restore a config quickly.</p>
-                <div class="row"><input type="text" id="preset-name-input" placeholder="Preset name" /><button id="save-preset-btn">Save</button></div>
-                <div class="row">
-                  <button id="seed-game-presets-btn" type="button">Add game presets</button>
-                  <button id="export-presets-btn" type="button">Export</button>
-                  <button id="import-presets-btn" type="button">Import</button>
-                  <button id="copy-presets-btn" type="button">Copy JSON</button>
-                </div>
-                <div id="presets-list" class="presets-list"></div>
-              </div>
-            </div>
-
             <div class="settings-pane" data-pane="slots">
               <div class="panel">
                 <div class="panel-head"><span data-i18n="slots.title">Settings backups</span></div>
@@ -678,7 +662,7 @@
       <button id="update-close-btn" type="button" class="ghost" aria-label="Close">✕</button>
     </div>
     <div id="statusbar">
-      <span id="statusbar-left">No active preset</span>
+      <span id="statusbar-left"></span>
       <span id="statusbar-mid">Stopped • <span id="statusbar-clicks">0</span> clicks<span id="statusbar-cps-wrap"> • <span id="statusbar-livecps">0</span> CPS</span></span>
       <span id="statusbar-right">v2.0.0</span>
     </div>
@@ -706,7 +690,7 @@
         <li><b>Toggle or Hold</b> — Toggle = press for ON/OFF · Hold = click only while the key is held.</li>
         <li><b>Zones</b> — corners, edges, or draw a custom zone for an emergency stop.</li>
         <li><b>Appearance</b> — Green/Blue/Red/Light themes + background image from your PC.</li>
-        <li><b>Macros & presets</b> — record combos, import/export, add game profiles.</li>
+        <li><b>Macros</b> — record combos, import/export.</li>
         <li><b>Discord</b> — in Community, click to copy <b>LuLune0193</b>.</li>
       </ol>
       <button id="tutorial-dismiss-btn" type="button">Let's go</button>

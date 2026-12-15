@@ -9,7 +9,7 @@ const {
   openZoneDrawer,
   getForegroundApp,
   checkSafetyStops,
-  setupHoldHook,
+  setupKeyHook,
   parseHotkeyParts
 } = require('./extras');
 const { t } = require('./i18n');
@@ -41,6 +41,16 @@ if (IS_MAC) {
 }
 
 let mouse, keyboard, Button, Key, Point, libnut;
+// Small engine log (userData/engine.log) to diagnose "it doesn't click" reports.
+const engineLogLines = [];
+function engineLog(msg) {
+  const line = new Date().toISOString() + ' ' + msg;
+  engineLogLines.push(line);
+  if (engineLogLines.length > 300) engineLogLines.shift();
+  try {
+    require('fs').writeFileSync(path.join(app.getPath('userData'), 'engine.log'), engineLogLines.join('\n'));
+  } catch (_) { /* ignore */ }
+}
 let nutAvailable = true;
 
 function loadLibnut() {
@@ -62,7 +72,7 @@ function loadLibnut() {
     try {
       const loaded = req(platformMod);
       const lib = loaded.libnut || loaded;
-      if (lib && typeof lib.mouseClick === 'function') return lib;
+      if (lib && typeof lib.mouseClick === 'function') { engineLog('libnut loaded: ' + platformMod); return lib; }
     } catch (_) { /* try next */ }
   }
   return null;
@@ -85,6 +95,7 @@ try {
   if (typeof libnut.setKeyboardDelay === 'function') libnut.setKeyboardDelay(0);
 } catch (e) {
   nutAvailable = false;
+  engineLog('click engine unavailable: ' + e.message);
   console.error('nut-js unavailable, running in simulation mode:', e.message);
 }
 
@@ -321,6 +332,22 @@ function send(channel, payload) {
 function sleep(ms) {
   if (ms <= 0) return Promise.resolve();
   return new Promise(r => setTimeout(r, ms));
+}
+
+/**
+ * Precise wait for the click loop. Windows timers tick every ~15.6 ms, so setTimeout(16)
+ * really waits ~31 ms (60 CPS became ~34 CPS). Sleep coarsely, then finish with setImmediate.
+ */
+const immediate = () => new Promise((r) => setImmediate(r));
+async function preciseSleep(ms) {
+  if (ms <= 0) return;
+  const end = performance.now() + ms;
+  const coarse = ms - 17;
+  if (coarse > 0) await sleep(coarse);
+  while (performance.now() < end) {
+    if (!clicking) return;
+    await immediate();
+  }
 }
 
 const CPS_WINDOW_SECONDS = [1, 5, 10, 15, 30, 60];
@@ -560,6 +587,7 @@ function applyAntiDetectJitter() {
 }
 
 let currentIntervalMs = 100;
+let clickErrors = 0;
 
 async function performMouseClick(btnName) {
   const btn = btnName === 'right' || btnName === 'middle' ? btnName : 'left';
@@ -634,6 +662,7 @@ async function doClick() {
     bumpDailyClicks(1);
   } catch (e) {
     console.error('click error', e);
+    if (clickErrors++ < 5) engineLog('click error: ' + (e && e.stack || e));
   }
 }
 
@@ -733,7 +762,7 @@ async function clickLoop() {
       currentIntervalMs = intervalMs;
       const now = performance.now();
       if (now < nextClickAt) {
-        await sleep(nextClickAt - now);
+        await preciseSleep(nextClickAt - now);
         if (!clicking || paused) continue;
       }
       const clickAt = performance.now();
@@ -768,6 +797,7 @@ function startClicking() {
     failsafeLastPos = { x: p.x, y: p.y };
   } catch (_) {}
   stats.clickingSessions++;
+  engineLog(`start: cps=${settings.cps} unit=${settings.rateUnit} mode=${settings.rateMode} btn=${settings.mouseButton} type=${settings.clickerType} interval=${computeIntervalMs().toFixed(1)}ms`);
   send('click-state', { clicking: true, paused: false });
   syncOverlay();
   syncDiscord();
@@ -779,6 +809,7 @@ function startClicking() {
 
 function stopClicking(reason) {
   if (!clicking && !paused) return;
+  engineLog(`stop: ${reason} (${sessionClicks} clicks)`);
   clicking = false;
   paused = false;
   clickTimestamps = [];
@@ -887,14 +918,11 @@ function normalizeAccelerator(hotkeyStr) {
   return [...uniq, key].join('+');
 }
 
+// Hotkeys handled by the keyboard hook this round (main / panic / pause)
+let hookBindings = [];
 function ensureHoldHook() {
   if (holdHook) return holdHook;
-  holdHook = setupHoldHook({
-    getHotkeyParts: () => parseHotkeyParts(settings.hotkey),
-    onDown: () => { if (!clicking) startClicking(); },
-    onUp: () => { if (clicking) stopClicking('Relâché'); },
-    isHoldMode: () => settings.hotkeyMode === 'hold' && !macroRecording && !hotkeyCaptureActive
-  });
+  holdHook = setupKeyHook({ getBindings: () => hookBindings });
   return holdHook;
 }
 
@@ -924,21 +952,22 @@ function registerExtraHotkeys() {
   const hk = settings.hotkeys || DEFAULT_SETTINGS.hotkeys;
   const panicAccel = normalizeAccelerator(hk.panic || 'F12');
   const pauseAccel = normalizeAccelerator(hk.pause || 'F7');
-  if (panicAccel) {
-    tryRegister(panicAccel, panicStop, panicAccel);
-  }
-  if (pauseAccel) {
-    tryRegister(pauseAccel, togglePause, pauseAccel);
+  const hook = ensureHoldHook();
+  for (const [hkStr, accel, fn] of [[hk.panic || 'F12', panicAccel, panicStop], [hk.pause || 'F7', pauseAccel, togglePause]]) {
+    if (!accel) continue;
+    if (hook.available && hook.supports(hkStr) && !macroRecording) hookBindings.push({ hotkey: hkStr, onDown: fn });
+    else tryRegister(accel, fn, accel);
   }
 }
 
 function registerMainHotkey() {
   try { globalShortcut.unregisterAll(); } catch (e) {}
   hotkeyFailures.clear();
+  hookBindings = [];
   setTimeout(reportHotkeyFailures, 0);
   const hook = ensureHoldHook();
 
-  // Pendant la capture d’un nouveau raccourci, aucun hotkey ne doit rester actif
+  // Pendant la capture d'un nouveau raccourci, aucun hotkey ne doit rester actif
   if (hotkeyCaptureActive) {
     try { hook.stop(); } catch (_) {}
     return;
@@ -951,20 +980,32 @@ function registerMainHotkey() {
     return;
   }
 
-  if (settings.hotkeyMode === 'hold') {
-    try { hook.start(); } catch (_) {}
-    registerMacroShortcuts();
-    registerExtraHotkeys();
-    return;
-  }
-
-  try { hook.stop(); } catch (_) {}
-  const accel = normalizeAccelerator(settings.hotkey);
-  if (accel) {
-    tryRegister(accel, toggleClicking, accel);
+  const hold = settings.hotkeyMode === 'hold';
+  const mainHk = settings.hotkey || 'F6';
+  if (hook.available && hook.supports(mainHk)) {
+    hookBindings.push(hold
+      ? { hotkey: mainHk, onDown: () => { if (!clicking) startClicking(); }, onUp: () => { if (clicking) stopClicking('Relâché'); } }
+      : { hotkey: mainHk, onDown: () => toggleClicking() });
+  } else if (!hold) {
+    const accel = normalizeAccelerator(mainHk);
+    if (accel) tryRegister(accel, toggleClicking, accel);
   }
   registerMacroShortcuts();
   registerExtraHotkeys();
+  if (hookBindings.length) {
+    try { hook.start(); } catch (_) {}
+    if (!hook.isRunning?.()) {
+      // hook could not start (e.g. Linux Wayland / macOS without Accessibility): fall back to globalShortcut
+      for (const b of hookBindings) {
+        if (b.onUp) continue;
+        const accel = normalizeAccelerator(b.hotkey);
+        if (accel) tryRegister(accel, b.onDown, accel);
+      }
+    }
+    engineLog('hotkeys via keyboard hook: ' + hookBindings.map((b) => b.hotkey).join(', ') + (hook.isRunning?.() ? '' : ' (hook failed, fallback)'));
+  } else {
+    try { hook.stop(); } catch (_) {}
+  }
 }
 
 function registerMacroShortcuts() {
@@ -1209,9 +1250,28 @@ function createWindow() {
   });
 }
 
+// Only one LuLune at a time: several copies fight over the same hotkeys.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(() => {
   createWindow();
   registerMainHotkey();
+  setupAutoUpdater();
+  // dev-only self test: start clicking for N ms (used to verify the engine end-to-end)
+  const selfTest = Number(process.env.LULUNE_SELFTEST || 0);
+  if (!app.isPackaged && selfTest > 0) {
+    setTimeout(() => { startClicking(); setTimeout(() => stopClicking('self test'), selfTest); }, 2500);
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -1709,6 +1769,39 @@ async function fetchLatestRelease() {
     downloadUrl: asset ? asset.browser_download_url : (j.html_url || GITHUB_URL + '/releases/latest')
   };
 }
+
+// ---------- Auto-update (electron-updater, GitHub releases) ----------
+// Windows installer (NSIS) and Linux AppImage update themselves; unsigned macOS builds and the
+// portable zips can't, so the renderer falls back to the "Download" banner for those.
+let updaterState = { state: 'idle' };
+function sendUpdate(patch) {
+  updaterState = { ...updaterState, ...patch };
+  send('update-status', updaterState);
+}
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+  let autoUpdater;
+  try { ({ autoUpdater } = require('electron-updater')); } catch (e) { engineLog('updater unavailable: ' + e.message); return; }
+  updaterState.managed = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-available', (i) => sendUpdate({ state: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version }));
+  autoUpdater.on('update-not-available', () => sendUpdate({ state: 'none' }));
+  autoUpdater.on('error', (e) => { engineLog('updater error: ' + (e && e.message)); sendUpdate({ state: 'error', error: String(e && e.message || e) }); });
+  const check = () => autoUpdater.checkForUpdates().catch((e) => engineLog('update check failed: ' + e.message));
+  setTimeout(check, 4000);
+  setInterval(check, 3 * 60 * 60 * 1000);
+  ipcMain.handle('install-update', () => {
+    if (updaterState.state !== 'ready') return false;
+    saveJSON(SETTINGS_FILE, settings);
+    saveJSON(STATS_FILE, stats);
+    setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    return true;
+  });
+}
+ipcMain.handle('get-update-status', () => updaterState);
 
 ipcMain.handle('get-latest-release', async () => {
   try { return await fetchLatestRelease(); } catch (e) { return { error: e.message, current: APP_VERSION, upToDate: true }; }

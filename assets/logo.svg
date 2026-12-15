@@ -1,26 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#231a52"/>
-      <stop offset="1" stop-color="#0e0b24"/>
-    </linearGradient>
-    <linearGradient id="moon" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#e4dbff"/>
-      <stop offset="1" stop-color="#8b7cf6"/>
-    </linearGradient>
     <mask id="crescent">
       <rect width="512" height="512" fill="#fff"/>
-      <circle cx="292" cy="196" r="128" fill="#000"/>
+      <circle cx="306" cy="200" r="128" fill="#000"/>
     </mask>
   </defs>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
-  <circle cx="226" cy="252" r="150" fill="url(#moon)" mask="url(#crescent)"/>
-  <!-- click ripples -->
-  <g fill="none" stroke="#8b7cf6" stroke-width="16" stroke-linecap="round" opacity="0.9">
-    <path d="M318 214 A 70 70 0 0 1 380 236"/>
-    <path d="M300 178 A 108 108 0 0 1 412 210"/>
-  </g>
-  <!-- cursor -->
-  <path d="M296 250 L296 420 L338 380 L368 446 L398 432 L368 368 L424 366 Z"
-        fill="#ffffff" stroke="#0e0b24" stroke-width="14" stroke-linejoin="round"/>
+  <rect x="16" y="16" width="480" height="480" rx="120" fill="#16141f"/>
+  <circle cx="232" cy="262" r="148" fill="#f1edff" mask="url(#crescent)"/>
+  <path d="M300 250 L300 398 L338 362 L364 418 L390 406 L364 350 L414 348 Z" fill="#16141f" stroke="#16141f" stroke-width="50" stroke-linejoin="round"/>
+  <path d="M300 250 L300 398 L338 362 L364 418 L390 406 L364 350 L414 348 Z"
+        fill="#8b7cf6" stroke="#8b7cf6" stroke-width="18" stroke-linejoin="round"/>
 </svg>

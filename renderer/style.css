@@ -1932,3 +1932,19 @@ body.ui-compact #view-simple { gap: 0 !important; }
 .panel { box-shadow: none; }
 .panel:hover { box-shadow: none; }
 .status-panel::before { display: none; }
+
+/* ============ v2.1: even more minimal ============ */
+#view-advanced .hint,
+#view-simple .hint,
+#view-advanced .active-btn-row { display: none !important; }
+#view-advanced .status-panel.compact-status { padding: 12px 16px; gap: 6px; }
+#view-advanced .status-panel .live-cps-row { font-size: 12px; opacity: .75; }
+#view-advanced .panel { padding: 12px 14px; }
+#view-advanced .panel-head { margin-bottom: 8px; }
+#view-advanced .panel-head span { font-size: 13px; letter-spacing: .2px; }
+#view-advanced .grid2 { gap: 10px; }
+#body { scrollbar-width: thin; }
+.start-btn, #start-stop-btn { box-shadow: none !important; }
+#view-advanced .platform-panel { display: none !important; }
+#view-advanced .row > span { font-size: 13px; color: var(--text-dim); }
+#view-advanced .grid2 > .panel:nth-last-child(2):nth-child(odd) { grid-column: 1 / -1; }

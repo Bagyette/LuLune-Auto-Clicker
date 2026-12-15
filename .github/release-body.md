@@ -1,6 +1,8 @@
 ## What's new in 2.0.0
 - **Clicker fixed**: the edge stop (40 px on every screen border) was ON by default and silently stopped clicking — now OFF. Hold % (duty cycle) is really applied, timing is steadier, and the Start button no longer gets clicked by the clicker itself (2 s countdown).
-- **Hotkey conflicts shown**: if F6 is already taken by another app, the app tells you.
+- **Hotkeys fixed**: F6/F7/F12 go through a keyboard hook, so they work even if another app holds the key. Only one LuLune runs at a time.
+- **Precise timing**: 60 CPS = 60 clicks/s.
+- **Auto-update**: next releases install themselves ("Restart and update"). Presets removed, simpler main view.
 - **Compact bar** (BlurAutoClicker style) — ═ button in the title bar. The normal interface is still there.
 - **Update banner** linked to GitHub releases, **new logo**, calmer look.
 

@@ -966,19 +966,48 @@ async function requestStartOrToggle() {
 }
 
 // ---------- UPDATE BANNER (BlurAutoClicker style) ----------
-async function checkForUpdateBanner() {
-  const r = await window.api.getLatestRelease?.();
-  if (!r || r.error || r.upToDate) return;
+function showBanner(html, primary, secondary) {
   const banner = $('#update-banner');
   if (!banner) return;
-  $('#update-banner-text').innerHTML = `<b>v${r.current}</b> → <b class="accent-text">v${r.latest}</b>`;
-  $('#update-download-btn').textContent = L('Download and install', 'Télécharger et installer');
-  $('#update-changes-btn').textContent = L('Preview changes', 'Voir les changements');
-  $('#update-download-btn').onclick = () => window.api.openExternal(r.downloadUrl || r.url);
-  $('#update-changes-btn').onclick = () => window.api.openExternal(r.url);
+  $('#update-banner-text').innerHTML = html;
+  const p = $('#update-download-btn'), c = $('#update-changes-btn');
+  p.style.display = primary ? '' : 'none';
+  c.style.display = secondary ? '' : 'none';
+  if (primary) { p.textContent = primary.label; p.onclick = primary.onClick; p.disabled = !!primary.disabled; }
+  if (secondary) { c.textContent = secondary.label; c.onclick = secondary.onClick; }
   $('#update-close-btn').onclick = () => { banner.classList.add('hidden'); if (currentView === 'simple') switchView('simple'); };
+  const wasHidden = banner.classList.contains('hidden');
   banner.classList.remove('hidden');
-  if (currentView === 'simple' && document.body.classList.contains('ui-compact')) switchView('simple');
+  if (wasHidden && currentView === 'simple' && document.body.classList.contains('ui-compact')) switchView('simple');
+}
+
+let latestRelease = null;
+function renderUpdateStatus(u) {
+  const cur = state.version || '';
+  if (!u) return;
+  if (u.state === 'downloading') {
+    showBanner(`<b>v${cur}</b> → <b class="accent-text">v${u.version || latestRelease?.latest || ''}</b> · ${L('downloading', 'téléchargement')} ${u.percent || 0}%`, null, null);
+  } else if (u.state === 'ready') {
+    showBanner(`<b class="accent-text">v${u.version}</b> ${L('is ready', 'est prête')}`,
+      { label: L('Restart and update', 'Redémarrer et mettre à jour'), onClick: () => window.api.installUpdate() },
+      latestRelease ? { label: L('Preview changes', 'Voir les changements'), onClick: () => window.api.openExternal(latestRelease.url) } : null);
+  } else if (u.state === 'error' && latestRelease && !latestRelease.upToDate) {
+    // self-update not possible here (portable zip, unsigned macOS…): manual download
+    showBanner(`<b>v${latestRelease.current}</b> → <b class="accent-text">v${latestRelease.latest}</b>`,
+      { label: L('Download', 'Télécharger'), onClick: () => window.api.openExternal(latestRelease.downloadUrl || latestRelease.url) },
+      { label: L('Preview changes', 'Voir les changements'), onClick: () => window.api.openExternal(latestRelease.url) });
+  }
+}
+
+async function checkForUpdateBanner() {
+  window.api.onUpdateStatus?.((u) => renderUpdateStatus(u));
+  latestRelease = await window.api.getLatestRelease?.();
+  const u = await window.api.getUpdateStatus?.();
+  if (u && u.state !== 'idle' && u.state !== 'none') { renderUpdateStatus(u); return; }
+  // dev / unsupported builds: plain download banner
+  if (latestRelease && !latestRelease.error && !latestRelease.upToDate && !(u && u.managed)) {
+    renderUpdateStatus({ state: 'error' });
+  }
 }
 
 // ---------- NAV ----------
@@ -2070,7 +2099,7 @@ function bindMaintenance() {
 
 // ---------- PRESETS ----------
 function bindPresetsUI() {
-  $('#save-preset-btn').addEventListener('click', async () => {
+  $('#save-preset-btn')?.addEventListener('click', async () => {
     const name = $('#preset-name-input').value.trim();
     if (!name) return;
     state.presets = await window.api.savePreset({ name, settings: state.settings });
@@ -2102,6 +2131,7 @@ function bindPresetsUI() {
 }
 function renderPresets() {
   const list = $('#presets-list');
+  if (!list) return;
   if (!list) return;
   if (!state.presets.length) { list.innerHTML = '<div class="empty-hint">No presets.</div>'; return; }
   list.innerHTML = state.presets.map(p => `
