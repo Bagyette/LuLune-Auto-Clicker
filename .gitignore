@@ -11,3 +11,4 @@ website/downloads/*.exe
 website/downloads/*.yml
 website/downloads/*.blockmap
 !website/downloads/.gitkeep
+release-ci/

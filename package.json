@@ -15,7 +15,7 @@
     "package:all": "npm run package:win && npm run package:mac && npm run package:linux",
     "zip:downloads": "node scripts/zip-downloads.js",
     "dist:win": "electron-builder --win nsis zip --publish never && node scripts/copy-setup.js",
-    "dist:mac": "electron-builder --mac dmg zip --publish never && node scripts/copy-setup.js",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --x64 --publish never && node scripts/copy-setup.js",
     "dist:linux": "electron-builder --linux AppImage zip --publish never && node scripts/copy-setup.js"
   },
   "devDependencies": {
