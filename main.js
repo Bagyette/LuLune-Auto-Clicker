@@ -1350,7 +1350,7 @@ ipcMain.handle('get-init-state', () => ({
   version: APP_VERSION,
   changelog: CHANGELOG,
   latestVersion: APP_VERSION,
-  discordUser: 'LuLune0193',
+  discordUser: 'lulunegmd',
   language: settings.language || 'en',
   slots: Object.keys(settingsSlots)
 }));

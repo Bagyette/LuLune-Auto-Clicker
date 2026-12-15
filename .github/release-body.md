@@ -25,4 +25,4 @@ Portable ZIP: [LuLuneAutoClicker-Windows.zip](https://github.com/LuLuneGMD/LuLun
 - ZIP: [LuLuneAutoClicker-Linux.zip](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases/latest/download/LuLuneAutoClicker-Linux.zip)
 
 Site: https://lulunee19.github.io/LuLune-Auto-Clicker/  
-Discord: **LuLune0193**
+Discord: **lulunegmd**

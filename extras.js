@@ -39,7 +39,7 @@ const CHANGELOG = [
       'Tray icon (start/stop, show, quit), working "Minimize to tray" and "Run on startup"; window position is kept and checked against connected screens.',
       'Follows the system language (French/English) and warns on Wayland or when macOS Accessibility is missing.',
       'Removed: background image, opacity/blur, colors from image, active icon, footer, Minimal mode, backups (slots), tutorial and options that did nothing.',
-      'Socials with logos: YouTube @lulunegmd, Twitch lulunegmd, GitHub LuLuneGMD, project page, Discord LuLune0193.',
+      'Socials with logos: YouTube @lulunegmd, Twitch lulunegmd, GitHub LuLuneGMD, project page, Discord lulunegmd.',
       'The Windows installer closes running LuLune copies before installing.',
       'Clicker fixed: the "edge stop" (40 px on every screen border) was ON by default and silently stopped clicking — it is now OFF (corner stop stays ON).',
       'Hold % (duty cycle) is now really applied: the button stays pressed for that share of each interval.',
@@ -113,7 +113,7 @@ const CHANGELOG = [
       'Light anti-detection: small interval jitter + tiny mouse offset (optional).',
       'First-launch tutorial + detailed version history in Settings → Changelog.',
       '14-day click chart and richer stats (live CPS, sessions, total time).',
-      'Discord LuLune0193: button to copy the username (no Ko-fi).',
+      'Discord lulunegmd: button to copy the username (no Ko-fi).',
       'Check for updates: opens the project GitHub from the app.',
       'Wider window and fixed scrolling so Zones, Points, and Settings show all content.'
     ]

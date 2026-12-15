@@ -1,6 +1,6 @@
 # LuLune AutoClicker
 
-Cross-platform Electron autoclicker (**Windows · macOS · Linux**) — live CPS, macros, drawable stop zones, Discord-style wallpaper, Discord `LuLune0193`.
+Cross-platform Electron autoclicker (**Windows · macOS · Linux**) — live CPS, macros, drawable stop zones, Discord-style wallpaper, Discord `lulunegmd`.
 
 **[Download Windows Setup](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases/latest/download/LuLuneAutoClicker-Setup.exe)** · [All releases](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases/latest) · [Website](https://lulunee19.github.io/LuLune-Auto-Clicker/)
 
@@ -58,7 +58,7 @@ Outputs: `release/` (`LuLuneAutoClicker-Setup.exe`, `.dmg`, `.AppImage`, zips). 
 
 ## Discord
 
-**LuLune0193**
+**lulunegmd**
 
 ## License
 

@@ -1,4 +1,4 @@
-let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '2.0.0', discordUser: 'LuLune0193' };
+let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '2.0.0', discordUser: 'lulunegmd' };
 let recording = false;
 let recordedSteps = [];
 let editingMacroId = null;
@@ -1297,7 +1297,7 @@ function captureNextKey(inputSel, onDone) {
   const input = typeof inputSel === 'string' ? $(inputSel) : inputSel;
   if (!input) return;
   const prev = input.value;
-  input.value = 'Press a key… (Esc = cancel)';
+  input.value = 'Press a key…';
   input.classList.add('capturing');
   // Coupe F6 / panic / pause / macros le temps de choisir la nouvelle touche
   window.api.setHotkeyCapture?.(true);
@@ -1340,7 +1340,7 @@ function bindSupportLinks() {
 }
 
 function bindDiscord() {
-  const user = state.discordUser || 'LuLune0193';
+  const user = state.discordUser || 'lulunegmd';
   const label = $('#discord-user');
   if (label) label.textContent = user;
   const copy = async () => {

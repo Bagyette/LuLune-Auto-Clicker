@@ -1975,3 +1975,7 @@ body.ui-compact #app.is-running { box-shadow: inset 0 0 0 2px var(--green); bord
 .support-link.dc:hover { border-color: rgba(88, 101, 242, .6); background: rgba(88, 101, 242, .14); }
 .support-link.pj:hover { border-color: rgba(139, 124, 246, .6); background: rgba(139, 124, 246, .14); }
 body[data-theme="light"] .support-link.gh .support-logo { filter: invert(1); }
+
+/* no instructional text in the UI — only warnings stay */
+.hint:not(#processlist-warning):not(#confirm-cps-text),
+.howto-list { display: none !important; }
