@@ -37,7 +37,8 @@
     "productName": "LuLune AutoClicker",
     "copyright": "LuLune",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "npmRebuild": false,
     "files": [
@@ -49,7 +50,8 @@
       "!**/*.zip",
       "!**/*.md",
       "!mockups/**",
-      "!.github/**"
+      "!.github/**",
+      "!build/**"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -93,7 +95,8 @@
       "uninstallDisplayName": "LuLune AutoClicker",
       "artifactName": "LuLuneAutoClicker-Setup.exe",
       "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "include": "build/installer.nsh"
     },
     "mac": {
       "category": "public.app-category.utilities",

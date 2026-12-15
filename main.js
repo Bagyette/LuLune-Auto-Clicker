@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, dialog, clipboard, shell, net } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, dialog, clipboard, shell, net, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -41,6 +41,12 @@ if (IS_MAC) {
 }
 
 let mouse, keyboard, Button, Key, Point, libnut;
+function systemLang() {
+  try {
+    const loc = (Intl.DateTimeFormat().resolvedOptions().locale || process.env.LANG || '').toLowerCase();
+    return loc.startsWith('fr') ? 'fr' : 'en';
+  } catch (_) { return 'en'; }
+}
 // Small engine log (userData/engine.log) to diagnose "it doesn't click" reports.
 const engineLogLines = [];
 function engineLog(msg) {
@@ -136,7 +142,7 @@ const DEFAULT_SETTINGS = {
   mouseButton: 'left',
   doubleClick: false,
   dutyCycle: 0,
-  language: 'en',
+  language: systemLang(),
   speedRandomization: { enabled: false, percent: 0 },
   limits: { enabled: false, mode: 'click', clicks: 1000, timeSeconds: 60 },
   maxCps: 1000,
@@ -190,7 +196,7 @@ const DEFAULT_SETTINGS = {
     customAccent: '#9ca3af',
     overlayPosition: 'top-right',
     overlayOpacity: 90,
-    uiMode: 'normal',
+    uiMode: 'compact',
     autoHideOnClick: false
   },
   keybinds: { simple: '1', advanced: '2', zones: '3', clickPoints: '4', settings: '5' },
@@ -263,7 +269,7 @@ function applyPartialSettings(partial) {
 }
 
 let settings = mergeLoadedSettings(loadJSON(SETTINGS_FILE, {}));
-const ENGINE_VERSION = 5;
+const ENGINE_VERSION = 6;
 const loadedEngine = Number(settings._engineVersion) || 0;
 if (loadedEngine < ENGINE_VERSION) {
   if (loadedEngine < 2) {
@@ -275,6 +281,11 @@ if (loadedEngine < ENGINE_VERSION) {
   if (settings.failsafe) settings.failsafe.enabled = false;
   // v5: edge stop (40 px on every screen border) silently stopped the clicker → OFF by default
   if (loadedEngine < 5 && settings.stopZones?.edgeStop) settings.stopZones.edgeStop.enabled = false;
+  // v6: compact bar becomes the default interface; "minimal" mode was removed; app follows the system language
+  if (loadedEngine < 6) {
+    settings.appearance = { ...settings.appearance, uiMode: 'compact', backgroundImage: '' };
+    if (settings.language === 'en' && systemLang() === 'fr') settings.language = 'fr';
+  }
   settings._engineVersion = ENGINE_VERSION;
   try { saveJSON(SETTINGS_FILE, settings); } catch (_) {}
 }
@@ -635,7 +646,7 @@ async function doClick() {
   }
   try {
     if (settings.clickerType === 'keyboard') {
-      const key = String(settings.keyboardKey || 'space').toLowerCase();
+      const key = normalizeLibnutKey(String(settings.keyboardKey || 'space').toLowerCase()) || 'space';
       libnut.keyTap ? libnut.keyTap(key) : (libnut.keyToggle(key, 'down'), libnut.keyToggle(key, 'up'));
     } else if (settings.clickPoints.enabled && settings.clickPoints.points.length > 0) {
       const btnName = mouseBtnName();
@@ -799,6 +810,7 @@ function startClicking() {
   stats.clickingSessions++;
   engineLog(`start: cps=${settings.cps} unit=${settings.rateUnit} mode=${settings.rateMode} btn=${settings.mouseButton} type=${settings.clickerType} interval=${computeIntervalMs().toFixed(1)}ms`);
   send('click-state', { clicking: true, paused: false });
+  refreshTray();
   syncOverlay();
   syncDiscord();
   if (settings.appearance?.autoHideOnClick && mainWindow && !mainWindow.isDestroyed()) {
@@ -818,6 +830,7 @@ function stopClicking(reason) {
   stats.lastStopReason = reason || 'Stopped from hotkey';
   saveJSON(STATS_FILE, stats);
   send('click-state', { clicking: false, paused: false, reason: stats.lastStopReason, sessionClicks });
+  refreshTray();
   syncOverlay();
   syncDiscord();
   maybeSendStats(true);
@@ -1194,9 +1207,11 @@ async function runMacro(id) {
 
 function createWindow() {
   const useTransparency = IS_WIN || IS_MAC;
+  const startMini = (settings.appearance?.uiMode || 'compact') === 'compact';
+  const startSize = startMini ? WINDOW_MINI : WINDOW_COMPACT;
   const opts = {
-    width: WINDOW_COMPACT.width,
-    height: WINDOW_COMPACT.height,
+    width: startSize.width,
+    height: startSize.height,
     resizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -1227,14 +1242,27 @@ function createWindow() {
 
   if (settings.windowPosition && settings.startup.rememberWindowPosition) {
     const { x, y } = settings.windowPosition;
-    if (typeof x === 'number' && typeof y === 'number') {
-      mainWindow.setPosition(x, y);
-    }
+    // only restore if that spot is still on a connected screen (unplugged monitor → centered)
+    const onScreen = typeof x === 'number' && typeof y === 'number' && screen.getAllDisplays().some((d) => {
+      const b = d.workArea;
+      return x + 60 >= b.x && x + 60 <= b.x + b.width && y + 20 >= b.y && y + 20 <= b.y + b.height;
+    });
+    if (onScreen) mainWindow.setPosition(x, y);
   }
 
   mainWindow.setResizable(false);
-  mainWindow.setMinimumSize(560, 420);
-  mainWindow.setSize(WINDOW_COMPACT.width, WINDOW_COMPACT.height);
+  mainWindow.setMinimumSize(startMini ? 640 : 560, startMini ? 120 : 420);
+  mainWindow.setSize(startSize.width, startSize.height);
+  let moveTimer = null;
+  mainWindow.on('moved', () => {
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const [x, y] = mainWindow.getPosition();
+      settings.windowPosition = { x, y };
+      saveJSON(SETTINGS_FILE, settings);
+    }, 500);
+  });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   mainWindow.webContents.on('did-finish-load', () => setTimeout(reportHotkeyFailures, 800));
@@ -1243,10 +1271,15 @@ function createWindow() {
     syncOverlay();
   });
 
-  mainWindow.on('close', () => {
+  mainWindow.on('close', (e) => {
     const [x, y] = mainWindow.getPosition();
     settings.windowPosition = { x, y };
     saveJSON(SETTINGS_FILE, settings);
+    // "Minimize to system tray": the ✕ button hides the window, the tray menu quits
+    if (!appQuitting && settings.startup?.minimizeToTray && tray) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
   });
 }
 
@@ -1256,9 +1289,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+      showMainWindow();
     }
   });
 }
@@ -1266,6 +1297,8 @@ if (!app.requestSingleInstanceLock()) {
 app.whenReady().then(() => {
   createWindow();
   registerMainHotkey();
+  setupTray();
+  applyRunOnStartup();
   setupAutoUpdater();
   // dev-only self test: start clicking for N ms (used to verify the engine end-to-end)
   const selfTest = Number(process.env.LULUNE_SELFTEST || 0);
@@ -1292,7 +1325,22 @@ app.on('will-quit', () => {
   try { discordRpc.destroy(); } catch (_) {}
 });
 
+/** Why clicks / global hotkeys can't work on this system (shown in the UI), or ''. */
+function platformWarning() {
+  if (!nutAvailable) return 'engine';
+  if (process.platform === 'linux' && /wayland/i.test(process.env.XDG_SESSION_TYPE || '') && !process.env.DISPLAY) return 'wayland';
+  if (process.platform === 'linux' && /wayland/i.test(process.env.XDG_SESSION_TYPE || '')) return 'xwayland';
+  if (IS_MAC) {
+    try {
+      const { systemPreferences } = require('electron');
+      if (!systemPreferences.isTrustedAccessibilityClient(true)) return 'mac-accessibility';
+    } catch (_) { /* ignore */ }
+  }
+  return '';
+}
+
 ipcMain.handle('get-init-state', () => ({
+  platformWarning: platformWarning(),
   settings,
   presets,
   macros,
@@ -1307,8 +1355,72 @@ ipcMain.handle('get-init-state', () => ({
   slots: Object.keys(settingsSlots)
 }));
 
+// ---------- Tray icon + run on startup ----------
+let tray = null;
+let appQuitting = false;
+app.on('before-quit', () => { appQuitting = true; });
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const fr = settings.language === 'fr';
+  const hk = String(settings.hotkey || 'F6').toUpperCase();
+  tray.setToolTip(`LuLune AutoClicker — ${clicking ? (paused ? (fr ? 'en pause' : 'paused') : 'ON') : 'OFF'} (${hk})`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: clicking ? (fr ? `Arrêter (${hk})` : `Stop (${hk})`) : (fr ? `Démarrer (${hk})` : `Start (${hk})`),
+      click: () => { if (clicking) stopClicking('Stopped from tray'); else toggleClicking(); } },
+    { label: fr ? 'Afficher LuLune' : 'Show LuLune', click: showMainWindow },
+    { type: 'separator' },
+    { label: fr ? 'Quitter' : 'Quit', click: () => { appQuitting = true; app.quit(); } }
+  ]));
+}
+
+function setupTray() {
+  try {
+    const iconFile = path.join(__dirname, 'assets', IS_MAC ? 'icon-32.png' : 'icon-64.png');
+    let img = nativeImage.createFromPath(iconFile);
+    img = img.resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 });
+    tray = new Tray(img);
+    tray.on('click', showMainWindow);
+    refreshTray();
+  } catch (e) {
+    engineLog('tray unavailable: ' + e.message);
+    tray = null;
+  }
+}
+
+function applyRunOnStartup() {
+  const on = !!settings.startup?.runOnStartup;
+  try {
+    if (IS_WIN || IS_MAC) {
+      if (!app.isPackaged) return;
+      app.setLoginItemSettings({ openAtLogin: on });
+    } else {
+      // Linux: XDG autostart entry (AppImage path when packaged as AppImage)
+      const dir = path.join(app.getPath('home'), '.config', 'autostart');
+      const file = path.join(dir, 'lulune-autoclicker.desktop');
+      if (on && app.isPackaged) {
+        fs.mkdirSync(dir, { recursive: true });
+        const exe = process.env.APPIMAGE || process.execPath;
+        fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=LuLune AutoClicker\nExec="${exe}"\nX-GNOME-Autostart-enabled=true\n`);
+      } else if (!on && fs.existsSync(file)) {
+        fs.unlinkSync(file);
+      }
+    }
+  } catch (e) {
+    engineLog('run on startup failed: ' + e.message);
+  }
+}
+
 ipcMain.handle('update-settings', (e, partial) => {
   applyPartialSettings(partial);
+  if (partial && partial.startup) applyRunOnStartup();
   if (partial && partial.mouseButton != null) {
     settings.mouseButton = mouseBtnName();
   }
@@ -1323,6 +1435,7 @@ ipcMain.handle('update-settings', (e, partial) => {
   }
   saveJSON(SETTINGS_FILE, settings);
   registerMainHotkey();
+  refreshTray();
   if (mainWindow) mainWindow.setAlwaysOnTop(!!settings.behavior?.alwaysOnTop);
   syncOverlay();
   syncDiscord();

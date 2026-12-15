@@ -1948,3 +1948,30 @@ body.ui-compact #view-simple { gap: 0 !important; }
 #view-advanced .platform-panel { display: none !important; }
 #view-advanced .row > span { font-size: 13px; color: var(--text-dim); }
 #view-advanced .grid2 > .panel:nth-last-child(2):nth-child(odd) { grid-column: 1 / -1; }
+
+#platform-warning { padding: 7px 12px; font-size: 12px; color: #f5b942; background: rgba(245,185,66,.08); border-top: 1px solid rgba(245,185,66,.25); flex: 0 0 auto; }
+#platform-warning.hidden { display: none; }
+
+/* keyboard key field (compact bar) — only in keyboard mode */
+.kb-key-field { display: none !important; }
+body.kb-mode .kb-key-field { display: flex !important; }
+body.kb-mode #mouse-btn-segment { display: none !important; }
+#kb-key-input { width: 90px; height: 30px; text-align: center; cursor: pointer; text-transform: uppercase; font-weight: 700; }
+/* ON indicator */
+#run-pill {
+  display: none; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800;
+  vertical-align: 2px; color: #07130b; background: var(--green-bright);
+}
+#app.is-running #run-pill { display: inline-block; animation: runPulse 1.2s ease-in-out infinite; }
+@keyframes runPulse { 50% { opacity: .55; } }
+body.ui-compact #app.is-running { box-shadow: inset 0 0 0 2px var(--green); border-radius: 12px; }
+
+/* socials with real logos */
+.support-links.wide { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.support-links.wide .support-link.dc { grid-column: 1 / -1; }
+.support-link { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+.support-logo { width: 20px; height: 20px; object-fit: contain; flex: 0 0 auto; }
+.support-link.pj .support-logo { border-radius: 5px; }
+.support-link.dc:hover { border-color: rgba(88, 101, 242, .6); background: rgba(88, 101, 242, .14); }
+.support-link.pj:hover { border-color: rgba(139, 124, 246, .6); background: rgba(139, 124, 246, .14); }
+body[data-theme="light"] .support-link.gh .support-logo { filter: invert(1); }

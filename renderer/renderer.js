@@ -4,14 +4,16 @@ let recordedSteps = [];
 let editingMacroId = null;
 let audioCtx = null;
 
-function $(sel) { return document.querySelector(sel); }
+// Removed settings (background image, slots, tutorial…) leave old handlers behind:
+// return a detached dummy element instead of null so they stay harmless.
+function $(sel) { return document.querySelector(sel) || document.createElement('div'); }
 function $$(sel) { return Array.from(document.querySelectorAll(sel)); }
 
 async function init() {
   state = await window.api.getInit();
   state.slots = state.slots || [];
   applyTheme(state.settings?.appearance?.theme || 'green');
-  applyUiMode(state.settings?.appearance?.uiMode || 'normal');
+  applyUiMode(state.settings?.appearance?.uiMode || 'compact');
   applySettingsToUI();
   applyLanguage();
   renderPresets();
@@ -65,6 +67,7 @@ async function init() {
     }
   });
   checkForUpdateBanner();
+  showPlatformWarning(state.platformWarning);
   window.api.onClickState((d) => {
     if (d.clicking && startCountdown) { clearInterval(startCountdown); startCountdown = null; }
     updateStartStopUI(d.clicking, d.paused);
@@ -138,6 +141,7 @@ function L(en, fr) { return (state.settings?.language || 'en') === 'fr' ? fr : e
 
 let currentView = 'advanced';
 function applyUiMode(mode) {
+  if (mode === 'minimal') mode = 'compact';
   const wasCompact = document.body.classList.contains('ui-compact');
   document.body.classList.toggle('ui-minimal', mode === 'minimal');
   document.body.classList.toggle('ui-compact', mode === 'compact');
@@ -154,8 +158,10 @@ function miniHeight() {
   const parts = ['#titlebar', '#statusbar'];
   let h = 0;
   parts.forEach((s) => { const el = $(s); if (el) h += el.getBoundingClientRect().height; });
-  const banner = $('#update-banner');
-  if (banner && !banner.classList.contains('hidden')) h += banner.getBoundingClientRect().height;
+  ['#update-banner', '#platform-warning'].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el && !el.classList.contains('hidden')) h += el.getBoundingClientRect().height;
+  });
   $$('#view-simple .row-panel').forEach((p) => { h += p.getBoundingClientRect().height + 8; });
   return Math.ceil(h + 14);
 }
@@ -395,6 +401,8 @@ function extractImagePalette(url) {
 async function applyAppearance(livePartial) {
   const token = ++appearanceApplyToken;
   const a = { ...(state.settings?.appearance || {}), ...(livePartial || {}) };
+  // v2: background image / opacity / blur / image colors were removed from the UI
+  Object.assign(a, { backgroundImage: '', backgroundOpacity: 100, backgroundImageOpacity: 0, panelOpacity: 100, panelBlur: 0, matchImageColors: false });
   const root = document.documentElement;
   const app = $('#app');
   const layer = $('#bg-layer');
@@ -934,7 +942,7 @@ function cancelStartCountdown() {
   return true;
 }
 async function startWithCountdown() {
-  const DELAY = 2000;
+  const DELAY = 0; // instant start (the engine never clicks on LuLune's own window)
   const r = await window.api.startClicking({ confirmed: true, delayMs: DELAY });
   if (!r || !r.countdownMs) { updateStartStopUI(r?.clicking, r?.paused); return; }
   const end = Date.now() + r.countdownMs;
@@ -963,6 +971,21 @@ async function requestStartOrToggle() {
     if (!ok) return;
   }
   await startWithCountdown();
+}
+
+function showPlatformWarning(w) {
+  if (!w) return;
+  const msg = {
+    engine: L('Click engine could not load — reinstall LuLune (details in engine.log).', 'Le moteur de clic n\'a pas pu se charger — réinstalle LuLune (détails dans engine.log).'),
+    wayland: L('Wayland session: clicks and global hotkeys need an X11 session (log out → "on Xorg").', 'Session Wayland : les clics et raccourcis globaux demandent une session X11 (déconnexion → « sur Xorg »).'),
+    xwayland: L('Wayland session: clicks only work over X11/XWayland apps. Use an Xorg session for full support.', 'Session Wayland : les clics ne marchent que sur les apps X11/XWayland. Utilise une session Xorg pour tout faire marcher.'),
+    'mac-accessibility': L('macOS: allow LuLune in System Settings → Privacy & Security → Accessibility, then restart it.', 'macOS : autorise LuLune dans Réglages Système → Confidentialité et sécurité → Accessibilité, puis relance-la.')
+  }[w];
+  if (!msg) return;
+  const el = $('#platform-warning');
+  el.textContent = '⚠ ' + msg;
+  el.classList.remove('hidden');
+  if (currentView === 'simple' && document.body.classList.contains('ui-compact')) switchView('simple');
 }
 
 // ---------- UPDATE BANNER (BlurAutoClicker style) ----------
@@ -1155,8 +1178,16 @@ function bindSimple() {
   bindSegmented('max-cps-segment', (v) => pushSettings({ maxCps: Number(v) }));
   $('#duty-cycle-input').addEventListener('change', (e) => pushSettings({ dutyCycle: Number(e.target.value) }));
   $('#speed-random-input').addEventListener('change', (e) => pushSettings({ speedRandomization: { ...state.settings.speedRandomization, percent: Number(e.target.value), enabled: Number(e.target.value) > 0 } }));
-  $('#clicker-type-btn').addEventListener('click', () => { $('#clicker-type-btn').classList.add('active'); $('#clicker-type-kb-btn').classList.remove('active'); pushSettings({ clickerType: 'mouse' }); });
-  $('#clicker-type-kb-btn').addEventListener('click', () => { $('#clicker-type-kb-btn').classList.add('active'); $('#clicker-type-btn').classList.remove('active'); pushSettings({ clickerType: 'keyboard' }); });
+  $('#clicker-type-btn').addEventListener('click', () => { $('#clicker-type-btn').classList.add('active'); $('#clicker-type-kb-btn').classList.remove('active'); document.body.classList.remove('kb-mode'); pushSettings({ clickerType: 'mouse' }); });
+  $('#clicker-type-kb-btn').addEventListener('click', () => { $('#clicker-type-kb-btn').classList.add('active'); $('#clicker-type-btn').classList.remove('active'); document.body.classList.add('kb-mode'); pushSettings({ clickerType: 'keyboard' }); });
+  // key to spam in keyboard mode (no modifiers: a single key)
+  $('#kb-key-input').addEventListener('click', () => {
+    captureNextKey('#kb-key-input', (combo) => {
+      const key = String(combo).split('+').pop().trim().toLowerCase();
+      $('#kb-key-input').value = key;
+      pushSettings({ keyboardKey: key });
+    });
+  });
   $('#start-stop-btn').addEventListener('click', () => requestStartOrToggle());
   $('#start-stop-btn-adv')?.addEventListener('click', () => requestStartOrToggle());
 }
@@ -2238,7 +2269,9 @@ function applySettingsToUI() {
   renderProcessList();
   renderSlots();
   updateStatsUI();
-  applyUiMode(s.appearance?.uiMode || 'normal');
+  applyUiMode(s.appearance?.uiMode || 'compact');
+  document.body.classList.toggle('kb-mode', s.clickerType === 'keyboard');
+  if (document.querySelector('#kb-key-input')) $('#kb-key-input').value = s.keyboardKey || 'space';
 
   syncSegment('max-cps-segment', s.maxCps);
   syncSegment('mouse-btn-segment', s.mouseButton || 'left');
