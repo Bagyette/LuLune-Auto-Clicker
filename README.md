@@ -25,7 +25,9 @@
 
 LuLune sends real mouse clicks (or key presses) at the speed you choose, started and stopped with a global hotkey, by default **F6**.
 
-By default it opens as a **compact bar**: speed, hotkey, button and a few options on two lines. The **═** button in the title bar switches to the full interface (zones, click points, macros, CPS test, settings).
+The first launch walks you through a short setup (language, theme, accent color, start key, compact bar or full window). The **compact bar** shows speed, hotkey, button and a few options on two lines; the **═** button switches to the full interface (zones, click points, macros, CPS test, settings).
+
+Since v3 it runs on [Tauri](https://tauri.app/) and Rust instead of Electron, so the app process uses a few MB of RAM instead of 150–250 MB. The interface is drawn by the system web view (WebView2 on Windows, WebKit on macOS/Linux).
 
 ## Download
 
@@ -36,19 +38,19 @@ By default it opens as a **compact bar**: speed, hotkey, button and a few option
 | **macOS, Intel** | [LuLuneAutoClicker-macOS-x64.dmg](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases/latest/download/LuLuneAutoClicker-macOS-x64.dmg) | Same as above |
 | **Linux** | [LuLuneAutoClicker-Linux.AppImage](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases/latest/download/LuLuneAutoClicker-Linux.AppImage) | `chmod +x`, then run it. Needs an **X11** session (and `libfuse2`) |
 
-Portable ZIPs and every older version are on the [Releases](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases) page.
+Every older version is on the [Releases](https://github.com/LuLuneGMD/LuLune-Auto-Clicker/releases) page.
 
-**Updates:** the Windows installer and the Linux AppImage update themselves. When a new release comes out, LuLune downloads it in the background and shows *Restart and update*. On macOS, a banner links to the new download.
+**Updates:** LuLune checks GitHub in the background and installs signed updates on Windows, macOS and Linux. Installs of 2.x update to 3.x by themselves and keep their settings, presets and macros.
 
 ## How it works
 
 | Piece | Role |
 |---|---|
-| **Click engine** | [`libnut`](https://github.com/nut-tree/libnut) sends OS-level input (SendInput on Windows, CGEvent on macOS, XTest on Linux) |
-| **Hotkeys** | [`uiohook-napi`](https://github.com/SnosMe/uiohook-napi), a low-level keyboard hook, so F6 still works when another app has registered it. Falls back to Electron's `globalShortcut` |
-| **Timing** | Each click is scheduled from the planned time, not from "now", with a fine wait at the end, so 60 CPS really gives about 60 clicks per second |
-| **Safety** | Moving the mouse into a screen corner stops it. It never clicks on LuLune's own window. Panic key **F12**, pause key **F7** |
-| **App** | [Electron](https://www.electronjs.org/). Settings are stored locally as JSON, and there's no account, telemetry or network access except the GitHub update check |
+| **Click engine** | Rust, with [`enigo`](https://github.com/enigo-rs/enigo) for OS-level input (SendInput on Windows, CGEvent on macOS, XTest on Linux) |
+| **Hotkeys** | [`rdev`](https://github.com/Narsil/rdev), a low-level keyboard and mouse hook, so F6 still works when another app has registered it |
+| **Timing** | Each click is scheduled from the planned time, not from "now", with a 1 ms system timer and a fine wait at the end, so 60 CPS really gives about 60 clicks per second |
+| **Safety** | Moving the mouse into a screen corner stops it. It never clicks on LuLune's own window. Panic key **F12**, pause key **F7**, optional master switch key |
+| **App** | [Tauri 2](https://tauri.app/). Settings are stored locally as JSON, and there's no account, telemetry or network access except the GitHub update check |
 
 ## Features
 
@@ -60,8 +62,13 @@ Portable ZIPs and every older version are on the [Releases](https://github.com/L
 - **Stop zones:** screen corners, or rectangles you draw on screen.
 - **Click points:** a list of positions clicked in a loop.
 - **Macros:** record clicks and keys, give them a hotkey, share them as base64.
-- **Process list:** only click in (or never in) specific apps.
-- **CPS test**, a live CPS badge, a tray icon, themes, French and English.
+- **Process list:** only click in (or never in) specific apps, picked from open windows.
+- **Presets:** save, import, apply, rename, duplicate and export setups.
+- **Keybinds:** page shortcuts, a master switch key, and keys that flip settings (click mode, double click, limits, zones…) from anywhere.
+- **Click indicator** in a screen corner, with CPS, flash on click and countdown.
+- **Sounds** for start, stop and every click, with your own files.
+- **Look:** Dark, Light and Winter themes, seasonal snow, accent color, any installed font, background image or video, opacity, blur, interface scale.
+- **CPS test**, a tray icon, run on startup, run as administrator, French and English.
 
 ## Platform notes
 
@@ -71,19 +78,19 @@ Portable ZIPs and every older version are on the [Releases](https://github.com/L
 
 ## Build it yourself
 
+Needs [Rust](https://rustup.rs/), Node.js 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
+
 ```bash
 git clone https://github.com/LuLuneGMD/LuLune-Auto-Clicker.git
 cd LuLune-Auto-Clicker
 npm install
-npm start            # run from source
-npm run dist:win     # Windows installer + zip
-npm run dist:mac     # macOS dmg + zip   (on a Mac)
-npm run dist:linux   # Linux AppImage + zip (on Linux)
+npm run dev      # run from source
+npm run build    # installer for the current system (NSIS / dmg / AppImage)
 ```
 
-The native modules (`libnut`, `uiohook-napi`) have to be built on the target system, so don't cross-compile. Releases are built by [GitHub Actions](.github/workflows/build-release.yml) on Windows, macOS and Linux runners whenever a `v*` tag is pushed.
+Releases are built by [GitHub Actions](.github/workflows/build-release.yml) on Windows, macOS and Linux runners whenever a `v*` tag is pushed.
 
-Useful files: `main.js` (engine, hotkeys, updates), `extras.js` (hook, zones, overlay), `renderer/` (interface). User data lives in `%APPDATA%\lulune-autoclicker` (Windows), `~/Library/Application Support/lulune-autoclicker` (macOS) or `~/.config/lulune-autoclicker` (Linux). If clicks don't happen, `engine.log` in that folder records what the engine did.
+Useful files: `src-tauri/src/` (engine, hook, overlay, tray, updates), `renderer/` (interface), `src-tauri/installer/installer.nsi` (Windows installer with the theme page). User data lives in `%APPDATA%\lulune-autoclicker` (Windows), `~/Library/Application Support/lulune-autoclicker` (macOS) or `~/.config/lulune-autoclicker` (Linux). If clicks don't happen, `engine.log` in that folder records what the engine did.
 
 ## Links
 

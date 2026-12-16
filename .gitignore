@@ -12,3 +12,5 @@ website/downloads/*.yml
 website/downloads/*.blockmap
 !website/downloads/.gitkeep
 release-ci/
+src-tauri/target/
+src-tauri/gen/

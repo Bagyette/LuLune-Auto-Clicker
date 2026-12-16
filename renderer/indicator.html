@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none;
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; }
+  #wrap { position: absolute; inset: 6px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 10px; }
+  body.right #wrap { flex-direction: row-reverse; }
+  #wrap.card { background: rgba(17, 18, 20, var(--k)); }
+  #wrap.card.light { background: rgba(255, 255, 255, var(--k)); }
+  #sym { position: relative; display: flex; flex-direction: column; align-items: center; color: var(--c); }
+  #sym svg { width: var(--s); height: var(--s); display: block; opacity: 1; transition: opacity .12s; }
+  #wrap.shadow svg, #wrap.shadow #cps { filter: drop-shadow(0 0 calc(6px * var(--k) + 1px) rgba(0,0,0,calc(var(--k) + .15))); }
+  #wrap.flash svg { animation: flash var(--p) linear infinite; }
+  @keyframes flash { 0% { opacity: 1; } 35% { opacity: .55; } 100% { opacity: .55; } }
+  #cd { font-size: 10px; line-height: 12px; color: var(--c); opacity: .85; font-variant-numeric: tabular-nums; }
+  #cps { font-size: 13px; font-weight: 600; color: var(--c); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #cps small { font-weight: 400; opacity: .75; font-size: 11px; }
+  .paused svg { opacity: .45 !important; animation: none !important; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="sym">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="7.5" />
+      <path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5" />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    </svg>
+    <span id="cd" hidden></span>
+  </div>
+  <span id="cps"></span>
+</div>
+<script>
+  const wrap = document.getElementById('wrap');
+  const cpsEl = document.getElementById('cps');
+  const cd = document.getElementById('cd');
+  const COLORS = { black: '#111111', white: '#ffffff' };
+  window.__TAURI__.event.listen('indicator-update', ({ payload: d }) => {
+    const ind = d.indicator || {};
+    const st = d.stats || {};
+    const color = ind.color === 'custom' ? (ind.customColor || '#ffffff') : COLORS[ind.color] || d.accent || '#8b7cf6';
+    const root = document.body.style;
+    root.setProperty('--c', color);
+    root.setProperty('--s', Math.max(12, Math.min(160, Number(ind.size) || 32)) + 'px');
+    root.setProperty('--k', String(Math.max(0, Math.min(100, ind.strength ?? 60)) / 100));
+    document.body.classList.toggle('right', String(ind.position || 'top-right').endsWith('right'));
+    wrap.className = '';
+    if (ind.background === 'card') wrap.classList.add('card');
+    if (ind.background === 'shadow') wrap.classList.add('shadow');
+    if (d.theme === 'light') wrap.classList.add('light');
+    if (st.paused) wrap.classList.add('paused');
+    const live = Number(st.liveCps) || 0;
+    if (ind.flash && live > 0) {
+      wrap.classList.add('flash');
+      root.setProperty('--p', Math.max(25, Math.min(1000, 1000 / live)) + 'ms');
+    }
+    cpsEl.hidden = ind.showCps === false;
+    cpsEl.innerHTML = `${live} <small>CPS</small>`;
+    cd.hidden = !ind.countdown;
+    if (ind.countdown) cd.textContent = live > 0 ? `${Math.round(1000 / live)} ms` : '…';
+  });
+</script>
+</body>
+</html>

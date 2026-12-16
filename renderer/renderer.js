@@ -12,16 +12,13 @@ function $$(sel) { return Array.from(document.querySelectorAll(sel)); }
 async function init() {
   state = await window.api.getInit();
   state.slots = state.slots || [];
-  applyTheme(state.settings?.appearance?.theme || 'green');
+  window.LuluneSettings.init(state);
   applyUiMode(state.settings?.appearance?.uiMode || 'compact');
   applySettingsToUI();
   applyLanguage();
   renderPresets();
   renderMacros();
   renderCustomZones();
-  renderProcessList();
-  renderSlots();
-  renderChangelog(state.changelog || []);
   updateStatsUI();
   bindNav();
   bindTitlebar();
@@ -30,16 +27,6 @@ async function init() {
   bindZones();
   bindPoints();
   bindMacrosUI();
-  bindSettingsTabs();
-  bindBehaviorAppearanceKeybinds();
-  bindEngineSettings();
-  bindSlotsUI();
-  bindMaintenance();
-  bindPresetsUI();
-  bindSupportLinks();
-  bindDiscord();
-  bindTutorial();
-  bindConfirmCpsModal();
   bindCpsTest();
   updatePlatformBadge(state.platform);
   if (state.version) {
@@ -50,6 +37,7 @@ async function init() {
     if (sr) sr.textContent = v;
   }
 
+  window.api.onSettingsChanged((s) => { state.settings = s; applySettingsToUI(); });
   window.api.onStats((d) => {
     state.stats = d;
     updateStatsUI();
@@ -71,7 +59,6 @@ async function init() {
   window.api.onClickState((d) => {
     if (d.clicking && startCountdown) { clearInterval(startCountdown); startCountdown = null; }
     updateStartStopUI(d.clicking, d.paused);
-    if (!d.paused) playClickSound(!!d.clicking);
     if (d.reason) {
       const mid = $('#statusbar-mid');
       if (mid) {
@@ -79,17 +66,10 @@ async function init() {
         const cpsPart = showCps
           ? ` <span id="statusbar-cps-wrap">• <span id="statusbar-livecps">${state.stats?.liveCps || 0}</span> CPS</span>`
           : '';
-        mid.innerHTML = `${d.reason} • ${d.sessionClicks || 0} clicks${cpsPart}`;
+        mid.innerHTML = `${d.reason} • ${d.sessionClicks || 0} ${L('clicks', 'clics')}${cpsPart}`;
       }
     }
     applyHudVisibility();
-  });
-  window.api.onConfirmHighCps?.(async () => {
-    const ok = await askHighCpsConfirm();
-    if (ok) {
-      const r = await window.api.startClicking({ confirmed: true });
-      updateStartStopUI(r.clicking, r.paused);
-    }
   });
   window.api.onGoalReached?.((d) => {
     const lang = state.settings?.language || 'en';
@@ -111,6 +91,8 @@ async function init() {
     }
   });
   enhanceNumberInputs();
+  if (!state.settings?.setup?.done && window.LuluneSetup) window.LuluneSetup.open(false);
+  requestAnimationFrame(() => window.api.appReady());
 }
 
 function lang() { return state.settings?.language === 'fr' ? 'fr' : 'en'; }
@@ -166,45 +148,7 @@ function miniHeight() {
   return Math.ceil(h + 14);
 }
 
-function playBeep(freq, dur, type = 'sine') {
-  try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.type = type;
-    o.frequency.value = freq;
-    const vol = Math.max(0, Math.min(100, Number(state.settings?.sounds?.volume ?? 50))) / 100;
-    g.gain.value = 0.08 * vol;
-    o.connect(g);
-    g.connect(audioCtx.destination);
-    o.start();
-    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
-    o.stop(audioCtx.currentTime + dur);
-  } catch (_) { /* ignore */ }
-}
-
-function playClickSound(starting) {
-  if (!state.settings?.sounds?.enabled) return;
-  if (starting) playBeep(880, 0.08);
-  else playBeep(440, 0.1);
-}
-
-function syncAccentSwatches(hex) {
-  const h = String(hex || '').toLowerCase();
-  let preset = false;
-  $$('#accent-swatches .swatch[data-hex]').forEach((b) => {
-    const on = b.dataset.hex === h;
-    preset = preset || on;
-    b.classList.toggle('active', on);
-  });
-  const custom = document.querySelector('#accent-swatches .swatch-custom');
-  if (custom) { custom.classList.toggle('active', !!h && !preset); if (!preset && h) custom.style.setProperty('--sw', h); }
-}
-
-function applyTheme(theme) {
-  const t = theme === 'light' ? 'light' : 'green';
-  document.body.setAttribute('data-theme', t);
-}
+function applyTheme() { window.LuluneSettings?.applyLook(); }
 
 function toCssBackgroundUrl(raw) {
   const url = String(raw || '').trim();
@@ -303,226 +247,7 @@ function boostAccent(c) {
   return out;
 }
 
-function clearImageTint() {
-  // Must clear on body too: theme vars live on body[data-theme], which override :root
-  [document.documentElement, document.body].forEach((node) => {
-    ACCENT_CSS_VARS.forEach((v) => node.style.removeProperty(v));
-  });
-  $('#app')?.classList.remove('image-tinted');
-  const swatch = $('#image-tint-swatch');
-  if (swatch) swatch.hidden = true;
-}
-
-function applyImageTint(palette, sourceLabel) {
-  if (!palette?.accent) {
-    clearImageTint();
-    return;
-  }
-  const accent = boostAccent(palette.accent);
-  const soft = mixToward(accent, 255, 0.28);
-  const bright = mixToward(accent, 255, 0.48);
-  const avg = palette.avg || accent;
-  const dark = mixToward(avg, 0, 0.78);
-  const mid = mixToward(avg, 0, 0.62);
-
-  // Apply on body so it wins over body[data-theme="…"] theme tokens
-  const targets = [document.documentElement, document.body];
-  const set = (k, v) => targets.forEach((n) => n.style.setProperty(k, v));
-  set('--green', rgbStr(accent));
-  set('--green-soft', rgbStr(soft));
-  set('--green-bright', rgbStr(bright));
-  set('--green-dim', rgbaStr(accent, 0.16));
-  set('--glow-a', rgbaStr(accent, 0.28));
-  set('--glow-b', rgbaStr(soft, 0.16));
-  set('--glow-c', rgbaStr(accent, 0.12));
-  set('--orb-a', rgbaStr(accent, 0.4));
-  set('--orb-b', rgbaStr(soft, 0.28));
-  set('--orb-c', rgbaStr(accent, 0.2));
-  set('--hover-accent', rgbaStr(accent, 0.3));
-  set('--app-top', rgbStr(mid));
-  set('--app-bottom', rgbStr(dark));
-  // Kill leftover blue/cyan theme glows so gray/custom tint is total
-  set('--glow-b', rgbaStr(soft, 0.18));
-  set('--orb-b', rgbaStr(soft, 0.26));
-  $('#app')?.classList.add('image-tinted');
-
-  const swatch = $('#image-tint-swatch');
-  if (swatch) {
-    swatch.hidden = false;
-    const a = $('#swatch-accent');
-    const s = $('#swatch-soft');
-    const v = $('#swatch-avg');
-    if (a) a.style.background = rgbStr(accent);
-    if (s) s.style.background = rgbStr(soft);
-    if (v) v.style.background = rgbStr(avg);
-    const label = $('#image-tint-label');
-    if (label) {
-      const gray = saturationOf(accent) < 0.14;
-      label.textContent = sourceLabel
-        || (gray ? 'Gray palette (image)' : 'Image palette applied');
-    }
-  }
-}
-
-function extractImagePalette(url) {
-  return new Promise((resolve) => {
-    if (!url) return resolve(null);
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => {
-      try {
-        const size = 48;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, size, size);
-        const data = ctx.getImageData(0, 0, size, size).data;
-        let r = 0, g = 0, b = 0, n = 0;
-        let maxSat = 0;
-        let best = { r: 160, g: 160, b: 160, score: -1 };
-        for (let i = 0; i < data.length; i += 4) {
-          const ar = data[i], ag = data[i + 1], ab = data[i + 2], aa = data[i + 3];
-          if (aa < 140) continue;
-          const max = Math.max(ar, ag, ab);
-          const min = Math.min(ar, ag, ab);
-          const lum = (ar + ag + ab) / 3;
-          if (lum < 18 || lum > 248) continue;
-          r += ar; g += ag; b += ab; n++;
-          const sat = max === 0 ? 0 : (max - min) / max;
-          if (sat > maxSat) maxSat = sat;
-          // Prefer vivid colors when present; otherwise mid luminance (works for gray photos)
-          const score = sat * 2.2 + (1 - Math.abs(lum - 140) / 140) * (sat < 0.12 ? 1.2 : 0.55);
-          if (score > best.score) best = { r: ar, g: ag, b: ab, score };
-        }
-        if (!n) return resolve(null);
-        const avg = { r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n) };
-        // Mostly gray image → accent = average gray (not leftover green from theme)
-        const accent = maxSat < 0.12 ? avg : { r: best.r, g: best.g, b: best.b };
-        resolve({ avg, accent, grayscale: maxSat < 0.12 });
-      } catch (_) {
-        resolve(null);
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
-}
-
-async function applyAppearance(livePartial) {
-  const token = ++appearanceApplyToken;
-  const a = { ...(state.settings?.appearance || {}), ...(livePartial || {}) };
-  // v2: background image / opacity / blur / image colors were removed from the UI
-  Object.assign(a, { backgroundImage: '', backgroundOpacity: 100, backgroundImageOpacity: 0, panelOpacity: 100, panelBlur: 0, matchImageColors: false });
-  const root = document.documentElement;
-  const app = $('#app');
-  const layer = $('#bg-layer');
-  const preview = $('#bg-preview');
-  const previewLabel = $('#bg-preview-label');
-
-  const themeOpacity = Math.max(0, Math.min(100, Number(a.backgroundOpacity ?? 100))) / 100;
-  const imgOpacity = Math.max(0, Math.min(100, Number(a.backgroundImageOpacity ?? 70))) / 100;
-  // Opacité interface 10–100 % (panneaux + barre titre + statut)
-  const uiOpacityPct = Math.max(10, Math.min(100, Number(a.panelOpacity ?? 100)));
-  const panelSlider = uiOpacityPct / 100;
-  const panelBlur = Math.max(0, Math.min(24, Number(a.panelBlur ?? 0)));
-  const matchColors = a.matchImageColors !== false;
-  const customOn = !!a.customAccentEnabled;
-  const customRgb = hexToRgb(a.customAccent);
-  const pos = parseBgPos(a);
-  const bgPos = `${pos.x}% ${pos.y}%`;
-  const bgSize = bgSizeCss(a.backgroundZoom);
-
-  root.style.setProperty('--theme-bg-opacity', String(themeOpacity));
-  root.style.setProperty('--bg-position', bgPos);
-  root.style.setProperty('--bg-size', bgSize);
-  // Mapping large : 10% → très transparent, 100% → opaque
-  if ((a.theme || 'green') === 'light') {
-    root.style.setProperty('--panel-alpha', String(0.08 + panelSlider * 0.88));
-  } else {
-    root.style.setProperty('--panel-alpha', String(0.06 + panelSlider * 0.82));
-  }
-  root.style.setProperty('--chrome-alpha', String(0.12 + panelSlider * 0.78));
-  root.style.setProperty('--panel-blur-extra', panelBlur + 'px');
-
-  let cssUrl = '';
-  const raw = String(a.backgroundImage || '').trim();
-  if (raw) {
-    if (/^data:image\//i.test(raw)) {
-      cssUrl = raw;
-    } else if (/^https?:\/\//i.test(raw)) {
-      if (/\.(png|jpe?g|webp|gif|bmp)(\?|#|$)/i.test(raw) || /\/image\//i.test(raw)) {
-        cssUrl = raw;
-      } else {
-        cssUrl = '';
-      }
-    } else if (window.api.resolveBackgroundImage) {
-      cssUrl = await window.api.resolveBackgroundImage(raw);
-    }
-    if (!cssUrl && !/^https?:\/\//i.test(raw)) cssUrl = toCssBackgroundUrl(raw);
-  }
-  if (token !== appearanceApplyToken) return;
-
-  if (cssUrl && layer) {
-    const safe = cssUrl.replace(/"/g, '%22');
-    layer.style.backgroundImage = `url("${safe}")`;
-    root.style.setProperty('--bg-image-opacity', String(imgOpacity));
-    app?.classList.add('has-bg-image');
-    if (preview) {
-      preview.style.backgroundImage = `url("${safe}")`;
-      preview.classList.add('has-image');
-    }
-    if (previewLabel) previewLabel.textContent = '';
-    if ($('#bg-preview-hint')) $('#bg-preview-hint').hidden = false;
-  } else {
-    if (layer) layer.style.backgroundImage = 'none';
-    root.style.setProperty('--bg-image-opacity', '0');
-    app?.classList.remove('has-bg-image');
-    if (preview) {
-      preview.style.backgroundImage = 'none';
-      preview.classList.remove('has-image');
-    }
-    if (previewLabel) previewLabel.textContent = 'Choose an image, then drag';
-    if ($('#bg-preview-hint')) $('#bg-preview-hint').hidden = true;
-  }
-
-  // Accent priority: custom picker > image palette > theme presets
-  if (customOn && customRgb) {
-    applyImageTint({ accent: customRgb, avg: customRgb }, 'Custom color');
-  } else if (cssUrl && matchColors) {
-    if (cssUrl !== lastTintUrl || !lastTintPalette) {
-      lastTintUrl = cssUrl;
-      lastTintPalette = await extractImagePalette(cssUrl);
-    }
-    if (token !== appearanceApplyToken) return;
-    if (lastTintPalette) {
-      applyImageTint(
-        lastTintPalette,
-        lastTintPalette.grayscale ? 'Gray palette (image)' : 'Image palette applied'
-      );
-    } else clearImageTint();
-  } else {
-    clearImageTint();
-  }
-
-  syncAccentSwatches(customOn ? a.customAccent : '');
-  const customWrap = $('#custom-accent-wrap');
-  if (customWrap) customWrap.classList.toggle('is-on', customOn);
-  const picker = $('#appearance-custom-accent');
-  if (picker && a.customAccent) picker.value = a.customAccent;
-  const hue = $('#appearance-accent-hue');
-  if (hue && customRgb) {
-    const { h } = rgbToHsv(customRgb);
-    hue.value = String(Math.round(h));
-  }
-
-  const setVal = (id, text) => { const el = $(id); if (el) el.textContent = text; };
-  setVal('#appearance-bgopacity-val', Math.round(themeOpacity * 100) + '%');
-  setVal('#appearance-bgimgopacity-val', Math.round(imgOpacity * 100) + '%');
-  setVal('#appearance-panelopacity-val', Math.round(uiOpacityPct) + '%');
-  setVal('#appearance-panelblur-val', panelBlur + 'px');
-}
+function applyAppearance() { window.LuluneSettings?.applyLook(); }
 
 function rgbToHsv({ r, g, b }) {
   r /= 255; g /= 255; b /= 255;
@@ -907,45 +632,7 @@ function updateGoalsUI() {
   if (label) label.textContent = `${today} / ${target}`;
 }
 
-function needsHighCpsConfirm() {
-  return false; // high-CPS confirmation removed
-  const conf = state.settings?.confirmHighCps;
-  if (!conf?.enabled) return false;
-  const cps = Number(state.settings?.cps) || 0;
-  return cps > (Number(conf.threshold) || 100);
-}
-
 let confirmCpsResolver = null;
-function askHighCpsConfirm() {
-  return new Promise((resolve) => {
-    confirmCpsResolver = resolve;
-    const conf = state.settings?.confirmHighCps || {};
-    const cps = Number(state.settings?.cps) || 0;
-    const text = $('#confirm-cps-text');
-    if (text) text.textContent = tr('confirm.dialog', { cps, threshold: conf.threshold || 100 });
-    const modal = $('#confirm-cps-modal');
-    if (modal) {
-      modal.classList.remove('hidden');
-      modal.setAttribute('aria-hidden', 'false');
-    } else {
-      resolve(window.confirm(tr('confirm.dialog', { cps, threshold: conf.threshold || 100 })));
-    }
-  });
-}
-
-function bindConfirmCpsModal() {
-  const close = (ok) => {
-    $('#confirm-cps-modal')?.classList.add('hidden');
-    $('#confirm-cps-modal')?.setAttribute('aria-hidden', 'true');
-    if (confirmCpsResolver) {
-      confirmCpsResolver(!!ok);
-      confirmCpsResolver = null;
-    }
-  };
-  $('#confirm-cps-ok')?.addEventListener('click', () => close(true));
-  $('#confirm-cps-cancel')?.addEventListener('click', () => close(false));
-}
-
 let startCountdown = null;
 function cancelStartCountdown() {
   if (!startCountdown) return false;
@@ -979,10 +666,6 @@ async function requestStartOrToggle() {
     const r = await window.api.toggleClicking();
     updateStartStopUI(r.clicking, r.paused);
     return;
-  }
-  if (needsHighCpsConfirm()) {
-    const ok = await askHighCpsConfirm();
-    if (!ok) return;
   }
   await startWithCountdown();
 }
@@ -1113,8 +796,7 @@ function bindTitlebar() {
   $('#compact-btn')?.addEventListener('click', () => {
     const next = document.body.classList.contains('ui-compact') ? 'normal' : 'compact';
     applyUiMode(next);
-    syncSegment('uimode-segment', next);
-    pushSettings({ appearance: { ...state.settings.appearance, uiMode: next } });
+      pushSettings({ appearance: { ...state.settings.appearance, uiMode: next } });
   });
   let pinned = false;
   $('#pin-btn').addEventListener('click', () => { pinned = !pinned; window.api.winPin(pinned); $('#pin-btn').classList.toggle('active-nav', pinned); });
@@ -1342,41 +1024,6 @@ function captureNextKey(inputSel, onDone) {
     finish(combo);
   };
   document.addEventListener('keydown', handler, true);
-}
-
-function bindSupportLinks() {
-  $$('.support-link[data-url]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const url = btn.getAttribute('data-url');
-      if (url) window.api.openExternal(url);
-    });
-  });
-}
-
-function bindDiscord() {
-  const user = state.discordUser || 'lulunegmd';
-  const label = $('#discord-user');
-  if (label) label.textContent = user;
-  const copy = async () => {
-    const ok = await window.api.copyText(user);
-    $('#statusbar-mid').textContent = ok ? `Discord copied: ${user}` : 'Discord copy failed';
-  };
-  $('#discord-copy-btn')?.addEventListener('click', copy);
-  $('#discord-copy-btn-wide')?.addEventListener('click', copy);
-}
-
-function bindTutorial() {
-  const modal = $('#tutorial-modal');
-  if (!modal) return;
-  if (!state.settings?.startup?.tutorialSeen) {
-    modal.classList.remove('hidden');
-    modal.setAttribute('aria-hidden', 'false');
-  }
-  $('#tutorial-dismiss-btn')?.addEventListener('click', async () => {
-    modal.classList.add('hidden');
-    modal.setAttribute('aria-hidden', 'true');
-    await pushSettings({ startup: { tutorialSeen: true } });
-  });
 }
 
 // ---------- ZONES ----------
@@ -1687,529 +1334,11 @@ function enhanceNumberInputs() {
 }
 
 // ---------- SETTINGS TABS ----------
-function bindSettingsTabs() {
-  $$('.settings-tab').forEach(tab => tab.addEventListener('click', () => {
-    $$('.settings-tab').forEach(t => t.classList.remove('active'));
-    $$('.settings-pane').forEach(p => p.classList.remove('active'));
-    tab.classList.add('active');
-    $(`.settings-pane[data-pane="${tab.dataset.tab}"]`)?.classList.add('active');
-  }));
-}
-
-function renderProcessList() {
-  const list = $('#process-list');
-  if (!list) return;
-  const selected = state.settings?.processList?.selected || [];
-  if (!selected.length) {
-    list.innerHTML = '<div class="empty-hint">No processes.</div>';
-    return;
-  }
-  list.innerHTML = selected.map((name, i) => `
-    <span class="process-chip">${name}<button type="button" data-i="${i}">✕</button></span>
-  `).join('');
-  list.querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
-    const next = selected.filter((_, idx) => idx !== Number(b.dataset.i));
-    await pushSettings({ processList: { ...state.settings.processList, selected: next } });
-    renderProcessList();
-  }));
-}
-
-function renderChangelog(items) {
-  const list = $('#changelog-list');
-  if (!list) return;
-  const data = items?.length ? items : (state.changelog || []);
-  if (!data.length) {
-    list.innerHTML = '<div class="empty-hint">Changelog empty.</div>';
-    return;
-  }
-  list.innerHTML = data.map((c) => `
-    <div class="changelog-item">
-      <div class="changelog-v">v${c.v}</div>
-      ${c.title ? `<div class="changelog-title">${c.title}</div>` : ''}
-      <ul>${(c.items || []).map((i) => `<li>${i}</li>`).join('')}</ul>
-    </div>
-  `).join('');
-}
-
 // ---------- BEHAVIOR / APPEARANCE / KEYBINDS ----------
-function bindBehaviorAppearanceKeybinds() {
-  const map = [
-    ['behavior-alwaysontop', 'alwaysOnTop'], ['behavior-hitbox', 'stopHitboxOverlay'], ['behavior-stopalert', 'stopReasonAlert'],
-    ['behavior-strict', 'strictHotkeyModifiers'], ['behavior-alttab', 'stopOnAltTab'], ['behavior-extended', 'extendedClickSpeedLimit']
-  ];
-  map.forEach(([id, key]) => {
-    const el = $('#' + id);
-    if (!el) return;
-    el.addEventListener('change', (e) => pushSettings({ behavior: { ...state.settings.behavior, [key]: e.target.checked } }));
-  });
-  [['startup-tray', 'minimizeToTray'], ['startup-remember', 'rememberWindowPosition'], ['startup-run', 'runOnStartup']].forEach(([id, key]) => {
-    const el = $('#' + id);
-    if (!el) return;
-    el.addEventListener('change', (e) => pushSettings({ startup: { ...state.settings.startup, [key]: e.target.checked } }));
-  });
-
-  $('#sounds-enabled')?.addEventListener('change', (e) => pushSettings({ sounds: { ...state.settings.sounds, enabled: e.target.checked } }));
-  $('#sounds-volume')?.addEventListener('input', (e) => {
-    const v = Number(e.target.value);
-    if ($('#sounds-volume-val')) $('#sounds-volume-val').textContent = v + '%';
-  });
-  $('#sounds-volume')?.addEventListener('change', (e) => pushSettings({ sounds: { ...state.settings.sounds, volume: Number(e.target.value) } }));
-  $('#antidetect-enabled')?.addEventListener('change', (e) => pushSettings({ antiDetect: { ...state.settings.antiDetect, enabled: e.target.checked } }));
-  $('#appearance-autohide')?.addEventListener('change', (e) => pushSettings({ appearance: { ...state.settings.appearance, autoHideOnClick: e.target.checked } }));
-  $('#behavior-hideoverlaypaused')?.addEventListener('change', (e) => pushSettings({ behavior: { ...state.settings.behavior, hideOverlayWhenPaused: e.target.checked } }));
-  bindSegmented('discordrpc-toggle', (v) => pushSettings({ discordRpc: { ...state.settings.discordRpc, enabled: v === 'on' } }));
-  $('#discord-clientid')?.addEventListener('change', async (e) => {
-    const clientId = e.target.value.trim();
-    await pushSettings({
-      discordRpc: {
-        ...state.settings.discordRpc,
-        clientId,
-        largeImageKey: 'logo',
-        enabled: clientId ? true : !!state.settings.discordRpc?.enabled
-      }
-    });
-    if (clientId) syncSegment('discordrpc-toggle', 'on');
-    $('#statusbar-mid').textContent = clientId
-      ? 'Discord RPC: Client ID OK — rename the app to LuLuneAutoClicker + logo asset'
-      : 'Discord RPC: Client ID cleared';
-  });
-  $('#discord-open-portal')?.addEventListener('click', () => {
-    window.api.openExternal('https://discord.com/developers/applications');
-  });
-  $('#discord-open-logo')?.addEventListener('click', async () => {
-    const r = await window.api.revealDiscordLogo?.();
-    $('#statusbar-mid').textContent = r?.ok
-      ? 'Discord logo opened — upload it as asset "logo"'
-      : (r?.error || 'Logo not found');
-  });
-  bindSegmented('language-segment', (v) => pushSettings({ language: v === 'en' ? 'en' : 'fr' }));
-  bindSegmented('uimode-segment', (v) => {
-    applyUiMode(v);
-    pushSettings({ appearance: { ...state.settings.appearance, uiMode: v } });
-  });
-  bindSegmented('overlay-position-segment', (v) => pushSettings({ appearance: { ...state.settings.appearance, overlayPosition: v } }));
-  $('#appearance-overlayopacity')?.addEventListener('input', (e) => {
-    if ($('#appearance-overlayopacity-val')) $('#appearance-overlayopacity-val').textContent = Number(e.target.value) + '%';
-  });
-  $('#appearance-overlayopacity')?.addEventListener('change', (e) => {
-    pushSettings({ appearance: { ...state.settings.appearance, overlayOpacity: Number(e.target.value) } });
-  });
-  $('#hotkey-panic-capture')?.addEventListener('click', () => {
-    captureNextKey('#hotkey-panic', (combo) => pushSettings({ hotkeys: { ...state.settings.hotkeys, panic: combo } }));
-  });
-  $('#hotkey-pause-capture')?.addEventListener('click', () => {
-    captureNextKey('#hotkey-pause', (combo) => pushSettings({ hotkeys: { ...state.settings.hotkeys, pause: combo } }));
-  });
-  bindSegmented('goals-toggle', (v) => pushSettings({ goals: { ...state.settings.goals, enabled: v === 'on' } }));
-  $('#goals-daily')?.addEventListener('change', (e) => pushSettings({ goals: { ...state.settings.goals, dailyClicks: Number(e.target.value) } }));
-  $('#goals-session')?.addEventListener('change', (e) => pushSettings({ goals: { ...state.settings.goals, sessionClicks: Number(e.target.value) } }));
-
-  const appearanceKeyMap = {
-    bgopacity: 'backgroundOpacity',
-    bgimgopacity: 'backgroundImageOpacity',
-    panelopacity: 'panelOpacity',
-    panelblur: 'panelBlur'
-  };
-  ['bgopacity', 'bgimgopacity', 'panelopacity', 'panelblur'].forEach(name => {
-    const input = $('#appearance-' + name);
-    if (!input) return;
-    input.addEventListener('input', () => {
-      const key = appearanceKeyMap[name];
-      applyAppearance({ [key]: Number(input.value) });
-    });
-    input.addEventListener('change', () => {
-      const key = appearanceKeyMap[name];
-      pushSettings({ appearance: { ...state.settings.appearance, [key]: Number(input.value) } });
-    });
-  });
-  $('#appearance-bgimage')?.addEventListener('change', async (e) => {
-    let val = e.target.value.trim();
-    if (val && !/^data:image\//i.test(val) && !/^file:/i.test(val)) {
-      if (!/^https?:\/\//i.test(val) || !/\.(png|jpe?g|webp|gif|bmp)(\?|#|$)/i.test(val)) {
-        $('#statusbar-mid').textContent = 'URL rejected — images only (.png .jpg .webp .gif .bmp)';
-        e.target.value = state.settings?.appearance?.backgroundImage || '';
-        return;
-      }
-    }
-    await pushSettings({ appearance: { ...state.settings.appearance, backgroundImage: val } });
-    applyAppearance();
-  });
-  $('#appearance-pick-image')?.addEventListener('click', async () => {
-    const url = await window.api.pickBackgroundImage();
-    if (!url) {
-      $('#statusbar-mid').textContent = 'No image selected (PNG/JPG/WEBP/GIF/BMP)';
-      return;
-    }
-    if ($('#appearance-bgimage')) $('#appearance-bgimage').value = url;
-    await pushSettings({ appearance: { ...state.settings.appearance, backgroundImage: url } });
-    applyAppearance();
-    $('#statusbar-mid').textContent = /\.gif($|\?)/i.test(url) || url.includes('.gif')
-      ? 'Background GIF applied'
-      : 'Background image applied';
-  });
-  $('#appearance-clear-image')?.addEventListener('click', async () => {
-    if ($('#appearance-bgimage')) $('#appearance-bgimage').value = '';
-    await pushSettings({ appearance: { ...state.settings.appearance, backgroundImage: '' } });
-    applyAppearance();
-  });
-  const saveBgPlace = (x, y, zoom, live) => {
-    const posX = clampPct(x);
-    const posY = clampPct(y);
-    const z = Math.max(100, Math.min(250, Number(zoom) || 100));
-    const css = `${posX}% ${posY}%`;
-    if (state.settings?.appearance) {
-      Object.assign(state.settings.appearance, {
-        backgroundPosX: posX,
-        backgroundPosY: posY,
-        backgroundPosition: css,
-        backgroundZoom: z,
-        backgroundFit: 'cover'
-      });
-    }
-    applyAppearance({
-      backgroundPosX: posX,
-      backgroundPosY: posY,
-      backgroundPosition: css,
-      backgroundZoom: z
-    });
-    if ($('#appearance-bgzoom')) $('#appearance-bgzoom').value = z;
-    if ($('#appearance-bgzoom-val')) $('#appearance-bgzoom-val').textContent = Math.round(z) + '%';
-    if (!live) {
-      pushSettings({
-        appearance: {
-          ...state.settings.appearance,
-          backgroundPosX: posX,
-          backgroundPosY: posY,
-          backgroundPosition: css,
-          backgroundZoom: z,
-          backgroundFit: 'cover'
-        }
-      });
-    }
-  };
-  $('#appearance-bgzoom')?.addEventListener('input', () => {
-    const pos = parseBgPos(state.settings?.appearance || {});
-    saveBgPlace(pos.x, pos.y, $('#appearance-bgzoom').value, true);
-  });
-  $('#appearance-bgzoom')?.addEventListener('change', () => {
-    const pos = parseBgPos(state.settings?.appearance || {});
-    saveBgPlace(pos.x, pos.y, $('#appearance-bgzoom').value, false);
-  });
-  $('#appearance-reset-bgpos')?.addEventListener('click', () => saveBgPlace(50, 50, 100, false));
-  const preview = $('#bg-preview');
-  if (preview) {
-    let dragging = false;
-    let startX = 0;
-    let startY = 0;
-    let origin = { x: 50, y: 50 };
-    let lastPos = { x: 50, y: 50 };
-    preview.addEventListener('pointerdown', (ev) => {
-      if (!preview.classList.contains('has-image')) return;
-      dragging = true;
-      preview.classList.add('is-dragging');
-      $('#app')?.classList.add('is-bg-dragging');
-      preview.setPointerCapture(ev.pointerId);
-      startX = ev.clientX;
-      startY = ev.clientY;
-      origin = parseBgPos(state.settings?.appearance || {});
-      lastPos = { ...origin };
-      ev.preventDefault();
-    });
-    preview.addEventListener('pointermove', (ev) => {
-      if (!dragging) return;
-      const r = preview.getBoundingClientRect();
-      const dx = r.width ? ((ev.clientX - startX) / r.width) * 100 : 0;
-      const dy = r.height ? ((ev.clientY - startY) / r.height) * 100 : 0;
-      lastPos = { x: clampPct(origin.x - dx), y: clampPct(origin.y - dy) };
-      saveBgPlace(lastPos.x, lastPos.y, $('#appearance-bgzoom')?.value || 100, true);
-    });
-    const endDrag = () => {
-      if (!dragging) return;
-      dragging = false;
-      preview.classList.remove('is-dragging');
-      $('#app')?.classList.remove('is-bg-dragging');
-      saveBgPlace(lastPos.x, lastPos.y, $('#appearance-bgzoom')?.value || 100, false);
-    };
-    preview.addEventListener('pointerup', endDrag);
-    preview.addEventListener('pointercancel', endDrag);
-    preview.addEventListener('wheel', (ev) => {
-      if (!preview.classList.contains('has-image')) return;
-      ev.preventDefault();
-      const cur = Number($('#appearance-bgzoom')?.value || 100);
-      const next = Math.max(100, Math.min(250, cur + (ev.deltaY < 0 ? 10 : -10)));
-      const pos = parseBgPos(state.settings?.appearance || {});
-      saveBgPlace(pos.x, pos.y, next, false);
-    }, { passive: false });
-  }
-  [['appearance-activeicon', 'activeIcon'], ['appearance-statusbar', 'statusBar'], ['appearance-footer', 'footer']].forEach(([id, key]) => {
-    const el = $('#' + id);
-    if (!el) return;
-    el.addEventListener('change', (e) => pushSettings({ appearance: { ...state.settings.appearance, [key]: e.target.checked } }));
-  });
-  $('#appearance-overlaybadge')?.addEventListener('change', (e) => {
-    pushSettings({ appearance: { ...state.settings.appearance, overlayBadge: e.target.checked } });
-  });
-  $('#appearance-livecps')?.addEventListener('change', (e) => {
-    pushSettings({ appearance: { ...state.settings.appearance, showLiveCps: e.target.checked } });
-    applyHudVisibility();
-  });
-  $('#appearance-matchcolors')?.addEventListener('change', async (e) => {
-    await pushSettings({ appearance: { ...state.settings.appearance, matchImageColors: e.target.checked } });
-    lastTintUrl = '';
-    applyAppearance();
-  });
-
-  bindSegmented('custom-accent-toggle', async (v) => {
-    await pushSettings({ appearance: { ...state.settings.appearance, customAccentEnabled: v === 'on' } });
-    applyAppearance();
-  });
-  const commitCustomAccent = async (hex) => {
-    const rgb = hexToRgb(hex);
-    if (!rgb) return;
-    const clean = rgbToHex(rgb);
-    if ($('#appearance-custom-accent')) $('#appearance-custom-accent').value = clean;
-    if ($('#appearance-custom-hex')) $('#appearance-custom-hex').value = clean;
-    await pushSettings({
-      appearance: {
-        ...state.settings.appearance,
-        customAccent: clean,
-        customAccentEnabled: true
-      }
-    });
-    syncSegment('custom-accent-toggle', 'on');
-    applyAppearance({ customAccent: clean, customAccentEnabled: true });
-  };
-  $('#appearance-custom-accent')?.addEventListener('input', (e) => {
-    applyAppearance({ customAccent: e.target.value, customAccentEnabled: true });
-    if ($('#appearance-custom-hex')) $('#appearance-custom-hex').value = e.target.value;
-  });
-  $('#appearance-custom-accent')?.addEventListener('change', (e) => commitCustomAccent(e.target.value));
-  $$('#accent-swatches .swatch[data-hex]').forEach((b) => b.addEventListener('click', () => commitCustomAccent(b.dataset.hex)));
-  $('#appearance-custom-hex')?.addEventListener('change', (e) => {
-    let v = e.target.value.trim();
-    if (v && !v.startsWith('#')) v = '#' + v;
-    commitCustomAccent(v);
-  });
-  $('#appearance-accent-hue')?.addEventListener('input', (e) => {
-    const h = Number(e.target.value) || 0;
-    if ($('#appearance-accent-hue-val')) $('#appearance-accent-hue-val').textContent = h + '°';
-    const rgb = hsvToRgb(h, 0.55, 0.78);
-    const hex = rgbToHex(rgb);
-    if ($('#appearance-custom-accent')) $('#appearance-custom-accent').value = hex;
-    if ($('#appearance-custom-hex')) $('#appearance-custom-hex').value = hex;
-    applyAppearance({ customAccent: hex, customAccentEnabled: true });
-  });
-  $('#appearance-accent-hue')?.addEventListener('change', (e) => {
-    const h = Number(e.target.value) || 0;
-    const rgb = hsvToRgb(h, 0.55, 0.78);
-    commitCustomAccent(rgbToHex(rgb));
-  });
-
-  bindSegmented('theme-segment', (v) => {
-    applyTheme(v);
-    pushSettings({ appearance: { ...state.settings.appearance, theme: v } });
-    lastTintUrl = '';
-    applyAppearance({ theme: v });
-  });
-
-  $$('.kb-input').forEach((inp) => {
-    inp.addEventListener('click', () => {
-      captureNextKey(inp, (combo) => {
-        pushSettings({ keybinds: { ...state.settings.keybinds, [inp.dataset.page]: combo } });
-      });
-    });
-  });
-
-  bindSegmented('processlist-enable', (v) => pushSettings({ processList: { ...state.settings.processList, enabled: v === 'on' } }));
-  bindSegmented('processlist-mode', (v) => pushSettings({ processList: { ...state.settings.processList, mode: v } }));
-  $('#process-add-btn')?.addEventListener('click', async () => {
-    const name = $('#process-name-input')?.value.trim().toLowerCase();
-    if (!name) return;
-    const selected = [...(state.settings.processList?.selected || [])];
-    if (!selected.includes(name)) selected.push(name);
-    await pushSettings({ processList: { ...state.settings.processList, selected } });
-    $('#process-name-input').value = '';
-    renderProcessList();
-  });
-}
-
 // ---------- ENGINE / SLOTS ----------
-function bindEngineSettings() {
-  bindSegmented('cpsprofile-toggle', (v) => pushSettings({ cpsProfile: { ...state.settings.cpsProfile, enabled: v === 'on' } }));
-  $('#cpsprofile-from')?.addEventListener('change', (e) => pushSettings({ cpsProfile: { ...state.settings.cpsProfile, fromCps: Number(e.target.value) } }));
-  $('#cpsprofile-to')?.addEventListener('change', (e) => pushSettings({ cpsProfile: { ...state.settings.cpsProfile, toCps: Number(e.target.value) } }));
-  $('#cpsprofile-seconds')?.addEventListener('change', (e) => pushSettings({ cpsProfile: { ...state.settings.cpsProfile, rampSeconds: Number(e.target.value) } }));
-
-  bindSegmented('burst-toggle', (v) => pushSettings({ burst: { ...state.settings.burst, enabled: v === 'on' } }));
-  $('#burst-clicks')?.addEventListener('change', (e) => pushSettings({ burst: { ...state.settings.burst, clicks: Number(e.target.value) } }));
-  $('#burst-pause')?.addEventListener('change', (e) => pushSettings({ burst: { ...state.settings.burst, pauseMs: Number(e.target.value) } }));
-
-  bindSegmented('pixel-toggle', (v) => pushSettings({ pixelClick: { ...state.settings.pixelClick, enabled: v === 'on' } }));
-  const pushPixel = () => pushSettings({
-    pixelClick: {
-      ...state.settings.pixelClick,
-      r: Number($('#pixel-r')?.value || 0),
-      g: Number($('#pixel-g')?.value || 0),
-      b: Number($('#pixel-b')?.value || 0),
-      tolerance: Number($('#pixel-tol')?.value || 0)
-    }
-  });
-  ['#pixel-r', '#pixel-g', '#pixel-b', '#pixel-tol'].forEach((sel) => $(sel)?.addEventListener('change', pushPixel));
-  $('#pixel-capture-btn')?.addEventListener('click', async () => {
-    const c = await window.api.samplePixelColor();
-    if (!c) {
-      $('#statusbar-mid').textContent = 'Could not sample pixel';
-      return;
-    }
-    if ($('#pixel-r')) $('#pixel-r').value = c.r;
-    if ($('#pixel-g')) $('#pixel-g').value = c.g;
-    if ($('#pixel-b')) $('#pixel-b').value = c.b;
-    updatePixelSwatch(c);
-    await pushSettings({ pixelClick: { ...state.settings.pixelClick, r: c.r, g: c.g, b: c.b } });
-  });
-
-  bindSegmented('failsafe-toggle', (v) => pushSettings({ failsafe: { ...state.settings.failsafe, enabled: v === 'on' } }));
-  $('#failsafe-idle')?.addEventListener('change', (e) => pushSettings({ failsafe: { ...state.settings.failsafe, idleSeconds: Number(e.target.value) } }));
-  bindSegmented('sessiontimer-toggle', (v) => pushSettings({ sessionTimer: { ...state.settings.sessionTimer, enabled: v === 'on' } }));
-  $('#sessiontimer-minutes')?.addEventListener('change', (e) => pushSettings({ sessionTimer: { ...state.settings.sessionTimer, minutes: Number(e.target.value) } }));
-  $('#confirm-highcps')?.addEventListener('change', (e) => pushSettings({ confirmHighCps: { ...state.settings.confirmHighCps, enabled: e.target.checked } }));
-  $('#confirm-threshold')?.addEventListener('change', (e) => pushSettings({ confirmHighCps: { ...state.settings.confirmHighCps, threshold: Number(e.target.value) } }));
-}
-
-function updatePixelSwatch(c) {
-  const el = $('#pixel-swatch');
-  if (!el || !c) return;
-  el.style.background = `rgb(${c.r}, ${c.g}, ${c.b})`;
-}
-
-function bindSlotsUI() {
-  $('#save-slot-btn')?.addEventListener('click', async () => {
-    const name = $('#slot-name-input')?.value.trim();
-    if (!name) return;
-    const r = await window.api.saveSlot(name);
-    state.slots = r.slots || [];
-    $('#slot-name-input').value = '';
-    renderSlots();
-  });
-}
-
-function renderSlots() {
-  const list = $('#slots-list');
-  if (!list) return;
-  const slots = state.slots || [];
-  if (!slots.length) {
-    list.innerHTML = `<div class="empty-hint">No slots yet.</div>`;
-    return;
-  }
-  list.innerHTML = slots.map((name) => `
-    <div class="preset-card">
-      <div class="preset-top"><b>${name}</b></div>
-      <div class="preset-actions">
-        <button class="apply" data-act="load" data-name="${name}">${tr('common.load')}</button>
-        <button class="delete" data-act="del" data-name="${name}">${tr('common.delete')}</button>
-      </div>
-    </div>`).join('');
-  list.querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
-    const name = b.dataset.name;
-    if (b.dataset.act === 'load') {
-      const r = await window.api.loadSlot(name);
-      if (r?.ok) {
-        state.settings = r.settings;
-        applySettingsToUI();
-        applyLanguage();
-        $('#statusbar-left').textContent = `${tr('common.load')}: ${name}`;
-      }
-    }
-    if (b.dataset.act === 'del') {
-      const r = await window.api.deleteSlot(name);
-      state.slots = r.slots || [];
-      renderSlots();
-    }
-  }));
-}
-
 // ---------- MAINTENANCE ----------
-function bindMaintenance() {
-  $('#reset-settings-btn').addEventListener('click', async () => { state.settings = await window.api.resetSettings(); applySettingsToUI(); });
-  $('#reset-stats-btn').addEventListener('click', async () => { state.stats = await window.api.resetStats(); updateStatsUI(); });
-  $('#open-diag-btn').addEventListener('click', () => window.api.openDiagnostics());
-  const check = async () => {
-    const btn = document.querySelector('#check-updates-btn');
-    const label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = L('Checking…', 'Vérification…'); }
-    const r = await window.api.checkUpdates();
-    if (btn) {
-      btn.textContent = r?.error ? L('Offline', 'Hors ligne')
-        : r?.upToDate ? L('Up to date ✓', 'À jour ✓')
-        : (r?.managed ? L('Downloading…', 'Téléchargement…') : `v${r?.latest}`);
-      setTimeout(() => { btn.textContent = label; btn.disabled = false; }, 2500);
-    }
-  };
-  $('#check-updates-btn')?.addEventListener('click', check);
-  $('#show-changes-btn')?.addEventListener('click', () => {
-    document.querySelector('.settings-tab[data-tab="changelog"]')?.click();
-  });
-  $('#check-updates-btn-2')?.addEventListener('click', check);
-}
-
 // ---------- PRESETS ----------
-function bindPresetsUI() {
-  $('#save-preset-btn')?.addEventListener('click', async () => {
-    const name = $('#preset-name-input').value.trim();
-    if (!name) return;
-    state.presets = await window.api.savePreset({ name, settings: state.settings });
-    $('#preset-name-input').value = '';
-    renderPresets();
-  });
-  $('#seed-game-presets-btn')?.addEventListener('click', async () => {
-    const r = await window.api.seedGamePresets();
-    state.presets = r.presets;
-    renderPresets();
-    $('#statusbar-mid').textContent = r.added ? `+${r.added} game presets` : 'Game presets already present';
-  });
-  $('#export-presets-btn')?.addEventListener('click', async () => {
-    const r = await window.api.exportPresets();
-    if (r?.ok) $('#statusbar-mid').textContent = 'Presets exported';
-  });
-  $('#import-presets-btn')?.addEventListener('click', async () => {
-    const r = await window.api.importPresets();
-    if (r?.ok) {
-      state.presets = r.presets;
-      renderPresets();
-      $('#statusbar-mid').textContent = `Import OK (+${r.added || 0})`;
-    }
-  });
-  $('#copy-presets-btn')?.addEventListener('click', async () => {
-    const ok = await window.api.clipboardWriteJson({ type: 'lulune-presets', presets: state.presets });
-    $('#statusbar-mid').textContent = ok ? 'Presets JSON copied' : 'Copy failed';
-  });
-}
-function renderPresets() {
-  const list = $('#presets-list');
-  if (!list) return;
-  if (!list) return;
-  if (!state.presets.length) { list.innerHTML = '<div class="empty-hint">No presets.</div>'; return; }
-  list.innerHTML = state.presets.map(p => `
-    <div class="preset-card">
-      <div class="preset-top"><b>${p.name}</b><span class="preset-date">${p.game ? 'Game · ' : ''}${p.date || ''}</span></div>
-      <div class="preset-actions">
-        <button class="apply" data-act="apply" data-name="${p.name}">Apply</button>
-        <button data-act="rename" data-name="${p.name}">Rename</button>
-        <button data-act="dup" data-name="${p.name}">Duplicate</button>
-        <button class="delete" data-act="del" data-name="${p.name}">Delete</button>
-      </div>
-    </div>`).join('');
-  list.querySelectorAll('button').forEach(b => b.addEventListener('click', async () => {
-    const name = b.dataset.name, act = b.dataset.act;
-    if (act === 'apply') { state.settings = await window.api.applyPreset(name); applySettingsToUI(); $('#statusbar-left').textContent = `Active preset: ${name}`; }
-    if (act === 'del') { state.presets = await window.api.deletePreset(name); renderPresets(); }
-    if (act === 'dup') { state.presets = await window.api.duplicatePreset(name); renderPresets(); }
-    if (act === 'rename') {
-      const newName = prompt('New name:', name);
-      if (newName) { state.presets = await window.api.renamePreset({ oldName: name, newName }); renderPresets(); }
-    }
-  }));
-}
+function renderPresets() { window.LuluneSettings?.renderPresets(); }
 
 // ---------- APPLY SETTINGS TO UI ----------
 function applySettingsToUI() {
@@ -2225,73 +1354,9 @@ function applySettingsToUI() {
   if ($('#speed-random-input')) $('#speed-random-input').value = s.speedRandomization?.percent || 0;
   if ($('#adv-randspeed-input')) $('#adv-randspeed-input').value = s.speedRandomization?.percent || 0;
   syncAdvIntervalDisplay();
-  applyTheme(s.appearance?.theme || 'green');
-  if ($('#appearance-bgimage')) $('#appearance-bgimage').value = s.appearance?.backgroundImage || '';
-  if ($('#appearance-bgopacity')) $('#appearance-bgopacity').value = s.appearance?.backgroundOpacity ?? 100;
-  if ($('#appearance-bgimgopacity')) $('#appearance-bgimgopacity').value = s.appearance?.backgroundImageOpacity ?? 70;
-  if ($('#appearance-panelopacity')) $('#appearance-panelopacity').value = s.appearance?.panelOpacity ?? 100;
-  if ($('#appearance-panelblur')) $('#appearance-panelblur').value = s.appearance?.panelBlur ?? 0;
-  const pos = parseBgPos(s.appearance || {});
-  const zoom = Math.max(100, Math.min(250, Number(s.appearance?.backgroundZoom) || 100));
-  if ($('#appearance-bgzoom')) $('#appearance-bgzoom').value = zoom;
-  if ($('#appearance-bgzoom-val')) $('#appearance-bgzoom-val').textContent = Math.round(zoom) + '%';
-  applyAppearance();
-
-  const setChk = (id, val) => { const el = $('#' + id); if (el) el.checked = !!val; };
-  setChk('behavior-alwaysontop', s.behavior?.alwaysOnTop);
-  setChk('behavior-hitbox', s.behavior?.stopHitboxOverlay);
-  setChk('behavior-stopalert', s.behavior?.stopReasonAlert);
-  setChk('behavior-strict', s.behavior?.strictHotkeyModifiers);
-  setChk('behavior-alttab', s.behavior?.stopOnAltTab);
-  setChk('behavior-extended', s.behavior?.extendedClickSpeedLimit);
-  setChk('startup-tray', s.startup?.minimizeToTray);
-  setChk('startup-remember', s.startup?.rememberWindowPosition);
-  setChk('startup-run', s.startup?.runOnStartup);
-  setChk('sounds-enabled', s.sounds?.enabled);
-  setChk('antidetect-enabled', s.antiDetect?.enabled);
-  setChk('appearance-overlaybadge', s.appearance?.overlayBadge !== false);
-  setChk('appearance-livecps', s.appearance?.showLiveCps !== false);
-  setChk('appearance-matchcolors', s.appearance?.matchImageColors !== false);
-  syncSegment('custom-accent-toggle', s.appearance?.customAccentEnabled ? 'on' : 'off');
-  if ($('#appearance-custom-accent')) $('#appearance-custom-accent').value = s.appearance?.customAccent || '#9ca3af';
-  if ($('#appearance-custom-hex')) $('#appearance-custom-hex').value = s.appearance?.customAccent || '#9ca3af';
-  $('#custom-accent-wrap')?.classList.toggle('is-on', !!s.appearance?.customAccentEnabled);
-  setChk('appearance-autohide', s.appearance?.autoHideOnClick);
-  setChk('behavior-hideoverlaypaused', s.behavior?.hideOverlayWhenPaused !== false);
-  setChk('confirm-highcps', s.confirmHighCps?.enabled !== false);
   applyHudVisibility();
-  setChk('appearance-activeicon', s.appearance?.activeIcon);
-  setChk('appearance-statusbar', s.appearance?.statusBar);
-  setChk('appearance-footer', s.appearance?.footer);
-
-  if ($('#sounds-volume')) $('#sounds-volume').value = s.sounds?.volume ?? 50;
-  if ($('#sounds-volume-val')) $('#sounds-volume-val').textContent = (s.sounds?.volume ?? 50) + '%';
-  if ($('#appearance-overlayopacity')) $('#appearance-overlayopacity').value = s.appearance?.overlayOpacity ?? 90;
-  if ($('#appearance-overlayopacity-val')) $('#appearance-overlayopacity-val').textContent = (s.appearance?.overlayOpacity ?? 90) + '%';
-  if ($('#discord-clientid')) $('#discord-clientid').value = s.discordRpc?.clientId || '';
-  if ($('#hotkey-panic')) $('#hotkey-panic').value = s.hotkeys?.panic || 'F12';
-  if ($('#hotkey-pause')) $('#hotkey-pause').value = s.hotkeys?.pause || 'F7';
-  if ($('#confirm-threshold')) $('#confirm-threshold').value = s.confirmHighCps?.threshold ?? 100;
-  if ($('#goals-daily')) $('#goals-daily').value = s.goals?.dailyClicks ?? 10000;
-  if ($('#goals-session')) $('#goals-session').value = s.goals?.sessionClicks ?? 0;
-  if ($('#cpsprofile-from')) $('#cpsprofile-from').value = s.cpsProfile?.fromCps ?? 10;
-  if ($('#cpsprofile-to')) $('#cpsprofile-to').value = s.cpsProfile?.toCps ?? 60;
-  if ($('#cpsprofile-seconds')) $('#cpsprofile-seconds').value = s.cpsProfile?.rampSeconds ?? 30;
-  if ($('#burst-clicks')) $('#burst-clicks').value = s.burst?.clicks ?? 5;
-  if ($('#burst-pause')) $('#burst-pause').value = s.burst?.pauseMs ?? 200;
-  if ($('#pixel-r')) $('#pixel-r').value = s.pixelClick?.r ?? 255;
-  if ($('#pixel-g')) $('#pixel-g').value = s.pixelClick?.g ?? 255;
-  if ($('#pixel-b')) $('#pixel-b').value = s.pixelClick?.b ?? 255;
-  if ($('#pixel-tol')) $('#pixel-tol').value = s.pixelClick?.tolerance ?? 30;
-  updatePixelSwatch({ r: s.pixelClick?.r ?? 255, g: s.pixelClick?.g ?? 255, b: s.pixelClick?.b ?? 255 });
-  if ($('#failsafe-idle')) $('#failsafe-idle').value = s.failsafe?.idleSeconds ?? 10;
-  if ($('#sessiontimer-minutes')) $('#sessiontimer-minutes').value = s.sessionTimer?.minutes ?? 30;
-
-  $$('.kb-input').forEach(inp => { if (s.keybinds) inp.value = s.keybinds[inp.dataset.page] || inp.value; });
   renderPoints();
   renderCustomZones();
-  renderProcessList();
-  renderSlots();
   updateStatsUI();
   applyUiMode(s.appearance?.uiMode || 'compact');
   document.body.classList.toggle('kb-mode', s.clickerType === 'keyboard');
@@ -2302,22 +1367,9 @@ function applySettingsToUI() {
   syncSegment('adv-mouse-segment', s.mouseButton || 'left');
   syncSegment('adv-dblclick', s.doubleClick ? 'on' : 'off');
   syncSegment('adv-randspeed-toggle', s.speedRandomization?.enabled ? 'on' : 'off');
-  syncSegment('theme-segment', s.appearance?.theme === 'light' ? 'light' : 'green');
-  syncSegment('processlist-enable', s.processList?.enabled ? 'on' : 'off');
-  syncSegment('processlist-mode', s.processList?.mode || 'whitelist');
   syncSegment('custom-zones-toggle', s.stopZones?.customZones?.enabled ? 'on' : 'off');
   syncSegment('corner-stop-toggle', s.stopZones?.cornerStop?.enabled ? 'on' : 'off');
   syncSegment('edge-stop-toggle', s.stopZones?.edgeStop?.enabled ? 'on' : 'off');
-  syncSegment('language-segment', s.language === 'fr' ? 'fr' : 'en');
-  syncSegment('uimode-segment', s.appearance?.uiMode || 'normal');
-  syncSegment('overlay-position-segment', s.appearance?.overlayPosition || 'top-right');
-  syncSegment('discordrpc-toggle', s.discordRpc?.enabled ? 'on' : 'off');
-  syncSegment('goals-toggle', s.goals?.enabled ? 'on' : 'off');
-  syncSegment('cpsprofile-toggle', s.cpsProfile?.enabled ? 'on' : 'off');
-  syncSegment('burst-toggle', s.burst?.enabled ? 'on' : 'off');
-  syncSegment('pixel-toggle', s.pixelClick?.enabled ? 'on' : 'off');
-  syncSegment('failsafe-toggle', s.failsafe?.enabled ? 'on' : 'off');
-  syncSegment('sessiontimer-toggle', s.sessionTimer?.enabled ? 'on' : 'off');
 
   if (s.hotkeyMode === 'hold') {
     $('#adv-hkmode-hold')?.classList.add('active');
@@ -2330,6 +1382,7 @@ function applySettingsToUI() {
   updateActiveMouseLabel();
   updateStartStopUI(!!state.stats?.clicking, !!state.stats?.paused);
   applyLanguage();
+  window.LuluneSettings?.refresh();
 }
 
 init();

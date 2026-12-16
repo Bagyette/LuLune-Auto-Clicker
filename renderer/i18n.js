@@ -156,4 +156,5 @@ function t(lang, key, vars) {
   return s;
 }
 
-module.exports = { t, DICTS };
+if (typeof module !== 'undefined' && module.exports) module.exports = { t, DICTS };
+else window.i18n = window.LuluneI18n = { t, DICTS };

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; cursor: crosshair; user-select: none;
+    background: rgba(8, 10, 14, 0.35); font-family: "Segoe UI", system-ui, sans-serif; }
+  #r { position: fixed; border: 2px solid #ef4444; background: rgba(239, 68, 68, 0.18); border-radius: 4px; display: none; }
+  #size { position: fixed; font-size: 12px; color: #fff; background: rgba(0,0,0,.6); padding: 2px 6px; border-radius: 4px; display: none; pointer-events: none; }
+  #hint { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); color: #fff; background: rgba(0,0,0,.55);
+    padding: 6px 12px; border-radius: 8px; font-size: 13px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="hint">Esc ✕</div>
+<div id="r"></div>
+<div id="size"></div>
+<script>
+  const { emit } = window.__TAURI__.event;
+  const r = document.getElementById('r');
+  const size = document.getElementById('size');
+  let start = null, done = false;
+  const finish = (v) => { if (done) return; done = true; emit('zone-draw-result', v); };
+  const rect = (e) => ({
+    x: Math.min(start.x, e.clientX), y: Math.min(start.y, e.clientY),
+    w: Math.abs(e.clientX - start.x), h: Math.abs(e.clientY - start.y)
+  });
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) { finish(null); return; }
+    start = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!start) return;
+    const q = rect(e);
+    Object.assign(r.style, { display: 'block', left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' });
+    Object.assign(size.style, { display: 'block', left: (q.x + q.w + 8) + 'px', top: (q.y + q.h + 8) + 'px' });
+    size.textContent = `${Math.round(q.w * devicePixelRatio)} × ${Math.round(q.h * devicePixelRatio)}`;
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (!start || e.button !== 0) return;
+    const q = rect(e);
+    start = null;
+    if (q.w < 8 || q.h < 8) { r.style.display = 'none'; size.style.display = 'none'; return; }
+    finish(q);
+  });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(null); });
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+</script>
+</body>
+</html>

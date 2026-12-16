@@ -4,8 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -16,6 +14,9 @@ on:
 permissions:
   contents: write
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
+
 jobs:
   build:
     strategy:
@@ -23,65 +24,121 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            script: dist:win
-            assets: |
-              release/LuLuneAutoClicker-Setup.exe
-              release/LuLuneAutoClicker-Setup.exe.blockmap
-              release/LuLuneAutoClicker-Windows.zip
-              release/latest.yml
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            id: windows
           - os: macos-latest
-            script: dist:mac
-            assets: |
-              release/LuLuneAutoClicker-macOS-*.dmg
-              release/LuLuneAutoClicker-macOS-*.zip
-              release/latest-mac.yml
-          - os: ubuntu-latest
-            script: dist:linux
-            assets: |
-              release/LuLuneAutoClicker-Linux.AppImage
-              release/LuLuneAutoClicker-Linux.zip
-              release/latest-linux.yml
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+            id: macos-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+            id: macos-x64
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage
+            id: linux
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: npm
 
-      - name: Install Linux build tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libx11-dev libxtst-dev libpng-dev libfuse2
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            build-essential libssl-dev libxdo-dev libxtst-dev libx11-dev libxi-dev libfuse2
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Package app
-        run: npm run ${{ matrix.script }}
+      - name: Build
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          EXTRA=()
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: building without updater signatures"
+            EXTRA=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          fi
+          npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${EXTRA[@]}"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Collect files
+        shell: bash
+        run: |
+          B=src-tauri/target/${{ matrix.target }}/release/bundle
+          mkdir -p out
+          case "${{ matrix.id }}" in
+            windows)
+              f=$(ls "$B"/nsis/*-setup.exe | head -1)
+              cp "$f" out/LuLuneAutoClicker-Setup.exe
+              [ -f "$f.sig" ] && cp "$f.sig" out/LuLuneAutoClicker-Setup.exe.sig ;;
+            macos-arm64|macos-x64)
+              arch=${{ matrix.id }}; arch=${arch#macos-}
+              cp "$(ls "$B"/dmg/*.dmg | head -1)" "out/LuLuneAutoClicker-macOS-$arch.dmg"
+              t=$(ls "$B"/macos/*.app.tar.gz 2>/dev/null | head -1 || true)
+              if [ -n "$t" ]; then
+                cp "$t" "out/LuLuneAutoClicker-macOS-$arch.app.tar.gz"
+                cp "$t.sig" "out/LuLuneAutoClicker-macOS-$arch.app.tar.gz.sig"
+              fi ;;
+            linux)
+              f=$(ls "$B"/appimage/*.AppImage | head -1)
+              cp "$f" out/LuLuneAutoClicker-Linux.AppImage
+              [ -f "$f.sig" ] && cp "$f.sig" out/LuLuneAutoClicker-Linux.AppImage.sig ;;
+          esac
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ runner.os }}-build
-          path: ${{ matrix.assets }}
+          name: ${{ matrix.id }}
+          path: out/*
           if-no-files-found: error
 
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Update manifests
+        run: python3 .github/scripts/manifests.py dist "$(node -p "require('./package.json').version")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+
       - name: Attach to GitHub Release
-        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-          name: LuLune AutoClicker ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: LuLune AutoClicker ${{ env.RELEASE_TAG }}
           body_path: .github/release-body.md
-          generate_release_notes: false
-          files: ${{ matrix.assets }}
+          files: dist/*
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
