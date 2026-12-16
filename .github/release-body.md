@@ -1,4 +1,4 @@
-## What's new in 2.0.0
+## What's new in 2.0.1
 - **Clicker fixed**: the edge stop (40 px on every screen border) was ON by default and silently stopped clicking — now OFF. Hold % (duty cycle) is really applied, timing is steadier, and the Start button no longer gets clicked by the clicker itself (2 s countdown).
 - **Hotkeys fixed**: F6/F7/F12 go through a keyboard hook, so they work even if another app holds the key. Only one LuLune runs at a time.
 - **Precise timing**: 60 CPS = 60 clicks/s.

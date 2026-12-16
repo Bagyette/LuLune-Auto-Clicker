@@ -1,4 +1,4 @@
-let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '2.0.0', discordUser: 'lulunegmd' };
+let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '2.0.1', discordUser: 'lulunegmd' };
 let recording = false;
 let recordedSteps = [];
 let editingMacroId = null;

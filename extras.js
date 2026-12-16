@@ -25,7 +25,7 @@ const GAME_PRESETS = [
 
 const CHANGELOG = [
   {
-    v: '2.0.0',
+    v: '2.0.1',
     title: 'Clicker fixed, auto-update, compact bar, new logo',
     items: [
       'Auto-update: new GitHub releases download in the background, then "Restart and update" (Windows installer & Linux AppImage; macOS gets a download link).',

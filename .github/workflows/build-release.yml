@@ -26,6 +26,7 @@ jobs:
             script: dist:win
             assets: |
               release/LuLuneAutoClicker-Setup.exe
+              release/LuLuneAutoClicker-Setup.exe.blockmap
               release/LuLuneAutoClicker-Windows.zip
               release/latest.yml
           - os: macos-latest
