@@ -1,6 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="56" fill="#131417"/>
-  <circle cx="128" cy="128" r="78" fill="none" stroke="#22c55e" stroke-width="16"/>
-  <circle cx="128" cy="128" r="28" fill="#22c55e"/>
-  <path d="M128 42v28M128 186v28M42 128h28M186 128h28" stroke="#4ade80" stroke-width="12" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <mask id="crescent">
+      <rect width="512" height="512" fill="#fff"/>
+      <circle cx="306" cy="200" r="128" fill="#000"/>
+    </mask>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="120" fill="#16141f"/>
+  <circle cx="232" cy="262" r="148" fill="#f1edff" mask="url(#crescent)"/>
+  <path d="M300 250 L300 398 L338 362 L364 418 L390 406 L364 350 L414 348 Z" fill="#16141f" stroke="#16141f" stroke-width="50" stroke-linejoin="round"/>
+  <path d="M300 250 L300 398 L338 362 L364 418 L390 406 L364 350 L414 348 Z"
+        fill="#8b7cf6" stroke="#8b7cf6" stroke-width="18" stroke-linejoin="round"/>
 </svg>

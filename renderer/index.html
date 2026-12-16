@@ -30,8 +30,11 @@
           <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 3a1.2 1.2 0 0 1 1.2 1.2v5.1l3.4 2a1.2 1.2 0 1 1-1.2 2.1l-4-2.3a1.2 1.2 0 0 1-.6-1V6.2A1.2 1.2 0 0 1 12 5z"/></svg>
         </button>
       </div>
-      <div id="titlebar-title">LuLune <span class="accent">AutoClicker</span></div>
+      <div id="titlebar-title"><img id="titlebar-logo" src="../assets/logo.svg" alt="" />LuLune <span class="accent">AutoClicker</span><span id="run-pill">ON</span></div>
       <div id="titlebar-right">
+        <button class="icon-btn" id="compact-btn" title="Compact bar / Normal interface" aria-label="Compact bar">
+          <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 8h18v2H3V8zm0 6h18v2H3v-2z"/></svg>
+        </button>
         <button class="icon-btn" id="pin-btn" title="Pin">📌</button>
         <button class="icon-btn" id="min-btn" title="Minimize">–</button>
         <button class="icon-btn" id="close-btn" title="Close">✕</button>
@@ -80,6 +83,9 @@
         <div class="panel row-panel">
           <button class="toggle-icon-btn active" id="clicker-type-btn" title="Mouse">🖱</button>
           <button class="toggle-icon-btn" id="clicker-type-kb-btn" title="Keyboard">⌨</button>
+          <div class="field kb-key-field">
+            <input type="text" id="kb-key-input" value="space" readonly title="Key" />
+          </div>
           <div class="segmented" id="mouse-btn-segment">
             <button data-val="left" class="active">LEFT</button>
             <button data-val="middle">MIDDLE</button>
@@ -172,7 +178,7 @@
             <div class="segmented small" id="adv-duty-mode" style="display:none"><button data-val="click" class="active">Click</button><button data-val="hold">Hold</button></div>
             <div class="segmented" style="display:none"><button data-val="rate" class="active" id="adv-rate-btn">Rate</button><button data-val="interval" id="adv-interval-btn">Interval</button></div>
           </div>
-          <div class="panel">
+          <div class="panel platform-panel">
             <div class="panel-head"><span>Platform</span></div>
             <p class="hint" id="platform-hint">Compatible with Windows, macOS, and Linux.</p>
             <div class="platform-badge" id="platform-badge-adv">…</div>
@@ -340,8 +346,6 @@
               <button type="button" class="settings-tab" data-tab="appearance" data-i18n="settings.appearance">Appearance</button>
               <button type="button" class="settings-tab" data-tab="keybinds" data-i18n="settings.keybinds">Hotkeys</button>
               <button type="button" class="settings-tab" data-tab="processlist" data-i18n="settings.processlist">Processes</button>
-              <button type="button" class="settings-tab" data-tab="presets" data-i18n="settings.presets">Presets</button>
-              <button type="button" class="settings-tab" data-tab="slots" data-i18n="settings.slots">Backups</button>
               <button type="button" class="settings-tab" data-tab="changelog" data-i18n="settings.changelog">Changelog</button>
               <button type="button" class="settings-tab" data-tab="maintenance" data-i18n="settings.maintenance">Maintenance</button>
             </nav>
@@ -350,19 +354,29 @@
             <div class="settings-pane active" data-pane="general">
               <div class="panel">
                 <div class="panel-head"><span>About</span></div>
-                <p class="hint">LuLune AutoClicker v1.3 — fast clicker, macros, drawable zones, themes, and CPS overlay. Everything stays local on your PC.</p>
+                <p class="hint">LuLune AutoClicker — fast clicker, macros, drawable zones, themes, and CPS overlay. Everything stays local on your PC.</p>
                 <div class="row"><b>LuLune AutoClicker</b> <span class="platform-badge" id="platform-badge">…</span></div>
-                <div class="row">Version <b id="app-version-label">v1.3.0</b></div>
+                <div class="row">Version <b id="app-version-label">v2.0.1</b></div>
                 <div class="row"><button id="check-updates-btn" type="button">Check for updates</button></div>
               </div>
+              <div class="panel support-panel-wide">
+                <div class="panel-head"><span>Support LuLune</span></div>
+                
+                <div class="support-links wide">
+                  <button type="button" class="support-link yt" data-url="https://www.youtube.com/@lulunegmd"><img class="support-logo" src="../assets/youtube-logo.png" alt="" /><span>YouTube · @lulunegmd</span></button>
+                  <button type="button" class="support-link tw" data-url="https://www.twitch.tv/lulunegmd"><img class="support-logo" src="../assets/twitch-logo.png" alt="" /><span>Twitch · lulunegmd</span></button>
+                  <button type="button" class="support-link gh" data-url="https://github.com/LuLuneGMD"><img class="support-logo" src="../assets/github-mark.svg" alt="" /><span>GitHub · LuLuneGMD</span></button>
+                  <button type="button" class="support-link pj" data-url="https://github.com/LuLuneGMD/LuLune-Auto-Clicker"><img class="support-logo" src="../assets/logo.svg" alt="" /><span>Project · LuLune-Auto-Clicker</span></button>
+                  <button type="button" class="support-link dc" id="discord-copy-btn"><img class="support-logo" src="../assets/discord-mark.svg" alt="" /><span>Discord · lulunegmd</span></button>
+                </div>
+              </div>
               <div class="panel">
-                <div class="panel-head"><span>What's new in v1.3.0</span></div>
+                <div class="panel-head"><span>What's new in v2.0.1</span></div>
                 <ul class="whats-new">
-                  <li><b>Live CPS + overlay badge</b> — see your speed in real time.</li>
-                  <li><b>Hold mode</b> — hold the hotkey to click, release to stop.</li>
-                  <li><b>Drawable zones</b> — on-screen rectangle to cut the clicker.</li>
-                  <li><b>Themes & background image</b> — Green / Blue / Red / Light + custom photo.</li>
-                  <li><b>Game presets</b>, import/export, shareable macros, Discord LuLune0193.</li>
+                  <li><b>Clicker fixed</b> — real clicks, precise CPS, instant start.</li>
+                  <li><b>F6 / F7 / F12</b> work even if another app uses them.</li>
+                  <li><b>Compact bar</b> by default — ═ in the title bar for the full view.</li>
+                  <li><b>Auto-update</b>, tray icon, new logo, simpler settings.</li>
                 </ul>
                 <p class="hint">Full details in the <b>Changelog</b> tab on the left.</p>
               </div>
@@ -443,10 +457,7 @@
               <div class="panel">
                 <div class="panel-head"><span>Behavior</span></div>
                 <div class="setting-row"><div><b>Always on top</b><div class="hint">Window above others.</div></div><label class="switch"><input type="checkbox" id="behavior-alwaysontop"><span></span></label></div>
-                <div class="setting-row"><div><b>Stop-zone overlay</b><div class="hint">Shows zone boundaries.</div></div><label class="switch"><input type="checkbox" id="behavior-hitbox" checked><span></span></label></div>
                 <div class="setting-row"><div><b>Stop-reason alert</b><div class="hint">Notification when stopping.</div></div><label class="switch"><input type="checkbox" id="behavior-stopalert" checked><span></span></label></div>
-                <div class="setting-row"><div><b>Strict modifiers</b><div class="hint">Requires exact modifier keys.</div></div><label class="switch"><input type="checkbox" id="behavior-strict"><span></span></label></div>
-                <div class="setting-row"><div><b>Stop on window change</b><div class="hint">Stops when switching apps.</div></div><label class="switch"><input type="checkbox" id="behavior-alttab" checked><span></span></label></div>
                 <div class="setting-row"><div><b>Extended speed limit</b><div class="hint">Up to 1000 CPS.</div></div><label class="switch"><input type="checkbox" id="behavior-extended"><span></span></label></div>
                 <div class="setting-row"><div><b>Start / stop sounds</b><div class="hint">Short beeps via Web Audio.</div></div><label class="switch"><input type="checkbox" id="sounds-enabled"><span></span></label></div>
                 <div class="slider-row"><label data-i18n="sounds.volume">Sound volume</label><input type="range" id="sounds-volume" min="0" max="100" value="50" /><span id="sounds-volume-val">50%</span></div>
@@ -479,7 +490,7 @@
             <div class="settings-pane" data-pane="appearance">
               <div class="panel">
                 <div class="panel-head"><span>Color theme</span></div>
-                <p class="hint">Green / Blue / Red / Light presets. A gray image or custom color can take over.</p>
+                
                 <div class="segmented" id="theme-segment">
                   <button data-val="green" class="active">Green</button>
                   <button data-val="blue">Blue</button>
@@ -495,7 +506,7 @@
                     <button data-val="on">ON</button>
                   </div>
                 </div>
-                <p class="hint">Enable to force a color (overrides theme and image). Use the circle / hue below.</p>
+                
                 <div class="custom-accent-wrap" id="custom-accent-wrap">
                   <div class="color-wheel-row">
                     <label class="color-wheel">
@@ -510,46 +521,9 @@
                 </div>
               </div>
               <div class="panel">
-                <div class="panel-head"><span>Background image</span></div>
-                <p class="hint">PNG, JPG, WEBP, <b>GIF</b>, or BMP. Drag the round preview to place it — same as a Discord profile picture.</p>
-                <div class="bg-crop-wrap">
-                  <div class="bg-preview" id="bg-preview" title="Drag to place">
-                    <span class="bg-preview-empty" id="bg-preview-label">Choose an image, then drag</span>
-                  </div>
-                </div>
-                <p class="bg-drag-help" id="bg-preview-hint" hidden>Drag the photo · use Zoom below</p>
-                <div class="row bg-actions">
-                  <button type="button" id="appearance-pick-image">Choose an image / GIF…</button>
-                  <button type="button" id="appearance-clear-image" class="ghost-btn">Remove</button>
-                  <button type="button" id="appearance-reset-bgpos" class="ghost-btn">Reset</button>
-                </div>
-                <input type="text" id="appearance-bgimage" placeholder="Image URL only (https://… .png/.jpg/.gif…)" />
-                <div class="slider-row"><label>Zoom</label><input type="range" id="appearance-bgzoom" min="100" max="250" value="100" /><span id="appearance-bgzoom-val">100%</span></div>
-                <p class="hint">Zoom in, then drag. The whole app background follows the preview.</p>
-                <div class="slider-row"><label>Theme strength (colored background)</label><input type="range" id="appearance-bgopacity" min="0" max="100" value="100" /><span id="appearance-bgopacity-val">100%</span></div>
-                <div class="slider-row"><label>Image visibility</label><input type="range" id="appearance-bgimgopacity" min="0" max="100" value="70" /><span id="appearance-bgimgopacity-val">70%</span></div>
-                <div class="slider-row"><label>Interface opacity</label><input type="range" id="appearance-panelopacity" min="10" max="100" value="100" /><span id="appearance-panelopacity-val">100%</span></div>
-                <div class="slider-row"><label>Panel blur</label><input type="range" id="appearance-panelblur" min="0" max="24" value="0" /><span id="appearance-panelblur-val">0px</span></div>
-                <div class="setting-row" style="margin-top:10px">
-                  <div>
-                    <b>Colors from image</b>
-                    <div class="hint">Gray image → gray accents. Color image → photo accents. Disabled when custom color is ON.</div>
-                    <div class="image-tint-swatch" id="image-tint-swatch" hidden>
-                      <span class="swatch-dot" id="swatch-accent"></span>
-                      <span class="swatch-dot" id="swatch-soft"></span>
-                      <span class="swatch-dot" id="swatch-avg"></span>
-                      <span id="image-tint-label">Detected palette</span>
-                    </div>
-                  </div>
-                  <label class="switch"><input type="checkbox" id="appearance-matchcolors" checked><span></span></label>
-                </div>
-              </div>
-              <div class="panel">
                 <div class="setting-row"><div><b>Live CPS (in app)</b><div class="hint">Shows the CPS counter in views and the bottom bar.</div></div><label class="switch"><input type="checkbox" id="appearance-livecps" checked><span></span></label></div>
                 <div class="setting-row"><div><b>ON·CPS overlay badge</b><div class="hint">Small floating badge only while the clicker is running.</div></div><label class="switch"><input type="checkbox" id="appearance-overlaybadge" checked><span></span></label></div>
-                <div class="setting-row"><div><b>Active icon</b></div><label class="switch"><input type="checkbox" id="appearance-activeicon" checked><span></span></label></div>
                 <div class="setting-row"><div><b>Status bar</b></div><label class="switch"><input type="checkbox" id="appearance-statusbar" checked><span></span></label></div>
-                <div class="setting-row"><div><b>Footer</b></div><label class="switch"><input type="checkbox" id="appearance-footer" checked><span></span></label></div>
               </div>
               <div class="panel">
                 <div class="panel-head"><span data-i18n="overlay.position">Overlay position</span></div>
@@ -565,7 +539,7 @@
                 <div class="panel-head"><span data-i18n="uiMode.label">UI mode</span></div>
                 <div class="segmented" id="uimode-segment">
                   <button data-val="normal" class="active" data-i18n="uiMode.normal">Normal</button>
-                  <button data-val="minimal" data-i18n="uiMode.minimal">Minimal</button>
+                  <button data-val="compact" data-i18n="uiMode.compact">Compact</button>
                 </div>
               </div>
             </div>
@@ -589,16 +563,7 @@
                 <div class="setting-row"><div><b>Click points</b><div class="hint">Opens click points</div></div><input class="kb-input" data-page="clickPoints" value="4" readonly /></div>
                 <div class="setting-row"><div><b>Settings</b><div class="hint">Opens settings</div></div><input class="kb-input" data-page="settings" value="5" readonly /></div>
               </div>
-              <div class="panel support-panel-wide">
-                <div class="panel-head"><span>Support LuLune</span></div>
-                <p class="hint">Find me on these platforms — links open in your browser (Windows, macOS, Linux).</p>
-                <div class="support-links wide">
-                  <button type="button" class="support-link yt" data-url="https://www.youtube.com/@Ang3lGD"><span class="support-ico">▶</span><span>YouTube · @Ang3lGD</span></button>
-                  <button type="button" class="support-link tw" data-url="https://www.twitch.tv/ang3lgd_"><span class="support-ico">◈</span><span>Twitch · ang3lgd_</span></button>
-                  <button type="button" class="support-link gh" data-url="https://github.com/lulunee19/LuLune-Auto-Clicker"><span class="support-ico">⌥</span><span>GitHub · LuLune-Auto-Clicker</span></button>
-                  <button type="button" class="support-link dc" id="discord-copy-btn"><span class="support-ico">◉</span><span>Discord · LuLune0193</span></button>
-                </div>
-              </div>
+
             </div>
 
             <div class="settings-pane" data-pane="processlist">
@@ -612,33 +577,6 @@
                   <button id="process-add-btn" type="button">Add</button>
                 </div>
                 <div id="process-list" class="process-chips"></div>
-              </div>
-            </div>
-
-            <div class="settings-pane" data-pane="presets">
-              <div class="panel">
-                <div class="panel-head"><span>Presets</span></div>
-                <p class="hint">Save and restore a config quickly.</p>
-                <div class="row"><input type="text" id="preset-name-input" placeholder="Preset name" /><button id="save-preset-btn">Save</button></div>
-                <div class="row">
-                  <button id="seed-game-presets-btn" type="button">Add game presets</button>
-                  <button id="export-presets-btn" type="button">Export</button>
-                  <button id="import-presets-btn" type="button">Import</button>
-                  <button id="copy-presets-btn" type="button">Copy JSON</button>
-                </div>
-                <div id="presets-list" class="presets-list"></div>
-              </div>
-            </div>
-
-            <div class="settings-pane" data-pane="slots">
-              <div class="panel">
-                <div class="panel-head"><span data-i18n="slots.title">Settings backups</span></div>
-                <p class="hint" data-i18n="slots.hint">Save multiple full configs and reload them.</p>
-                <div class="row">
-                  <input type="text" id="slot-name-input" data-i18n-placeholder="slots.name" placeholder="Backup name" />
-                  <button id="save-slot-btn" type="button" data-i18n="common.save">Save</button>
-                </div>
-                <div id="slots-list" class="presets-list"></div>
               </div>
             </div>
 
@@ -659,7 +597,7 @@
               <div class="panel">
                 <div class="panel-head"><span>Diagnostics</span></div>
                 <div class="setting-row"><div><b>Diagnostics</b><div class="hint">Logs and local data.</div></div><button id="open-diag-btn">Open folder</button></div>
-                <div class="setting-row"><div><b>Updates</b><div class="hint">Opens GitHub · lulunee19</div></div><button id="check-updates-btn-2">Check</button></div>
+                <div class="setting-row"><div><b>Updates</b><div class="hint">GitHub · LuLuneGMD</div></div><button id="check-updates-btn-2">Check</button></div>
               </div>
             </div>
           </div>
@@ -667,10 +605,17 @@
       </div>
     </div>
 
+    <div id="platform-warning" class="hidden"></div>
+    <div id="update-banner" class="hidden">
+      <span id="update-banner-text"></span>
+      <button id="update-download-btn" type="button">Download and install</button>
+      <button id="update-changes-btn" type="button" class="ghost">Preview changes</button>
+      <button id="update-close-btn" type="button" class="ghost" aria-label="Close">✕</button>
+    </div>
     <div id="statusbar">
-      <span id="statusbar-left">No active preset</span>
+      <span id="statusbar-left"></span>
       <span id="statusbar-mid">Stopped • <span id="statusbar-clicks">0</span> clicks<span id="statusbar-cps-wrap"> • <span id="statusbar-livecps">0</span> CPS</span></span>
-      <span id="statusbar-right">v1.3.0</span>
+      <span id="statusbar-right">v2.0.1</span>
     </div>
   </div>
 
@@ -686,22 +631,6 @@
     </div>
   </div>
 
-  <div id="tutorial-modal" class="modal hidden" aria-hidden="true">
-    <div class="modal-card">
-      <div class="modal-kicker">Welcome · v1.3.0</div>
-      <h2>LuLune AutoClicker</h2>
-      <p class="hint">A short tour of the new features to get started.</p>
-      <ol class="tutorial-steps">
-        <li><b>Advanced</b> — set CPS, the button (Left/Middle/Right), and the hotkey.</li>
-        <li><b>Toggle or Hold</b> — Toggle = press for ON/OFF · Hold = click only while the key is held.</li>
-        <li><b>Zones</b> — corners, edges, or draw a custom zone for an emergency stop.</li>
-        <li><b>Appearance</b> — Green/Blue/Red/Light themes + background image from your PC.</li>
-        <li><b>Macros & presets</b> — record combos, import/export, add game profiles.</li>
-        <li><b>Discord</b> — in Community, click to copy <b>LuLune0193</b>.</li>
-      </ol>
-      <button id="tutorial-dismiss-btn" type="button">Let's go</button>
-    </div>
-  </div>
   <script src="renderer.js"></script>
 </body>
 </html>

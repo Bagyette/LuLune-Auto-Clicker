@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, dialog, clipboard, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, dialog, clipboard, shell, net, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -9,7 +9,7 @@ const {
   openZoneDrawer,
   getForegroundApp,
   checkSafetyStops,
-  setupHoldHook,
+  setupKeyHook,
   parseHotkeyParts
 } = require('./extras');
 const { t } = require('./i18n');
@@ -22,8 +22,10 @@ const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
 const IS_LINUX = process.platform === 'linux';
 const APP_VERSION = require('./package.json').version;
-const LATEST_VERSION = APP_VERSION;
-const GITHUB_URL = 'https://github.com/lulunee19/LuLune-Auto-Clicker';
+const GITHUB_URL = 'https://github.com/LuLuneGMD/LuLune-Auto-Clicker';
+const GITHUB_API_LATEST = 'https://api.github.com/repos/LuLuneGMD/LuLune-Auto-Clicker/releases/latest';
+// Compact BlurAutoClicker-style bar
+const WINDOW_MINI = { width: 800, height: 200 };
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 if (IS_LINUX) {
@@ -39,19 +41,44 @@ if (IS_MAC) {
 }
 
 let mouse, keyboard, Button, Key, Point, libnut;
+function systemLang() {
+  try {
+    const loc = (Intl.DateTimeFormat().resolvedOptions().locale || process.env.LANG || '').toLowerCase();
+    return loc.startsWith('fr') ? 'fr' : 'en';
+  } catch (_) { return 'en'; }
+}
+// Small engine log (userData/engine.log) to diagnose "it doesn't click" reports.
+const engineLogLines = [];
+function engineLog(msg) {
+  const line = new Date().toISOString() + ' ' + msg;
+  engineLogLines.push(line);
+  if (engineLogLines.length > 300) engineLogLines.shift();
+  try {
+    require('fs').writeFileSync(path.join(app.getPath('userData'), 'engine.log'), engineLogLines.join('\n'));
+  } catch (_) { /* ignore */ }
+}
 let nutAvailable = true;
 
 function loadLibnut() {
-  const candidates = [];
-  if (IS_WIN) candidates.push('@nut-tree-fork/libnut-win32');
-  else if (IS_MAC) candidates.push('@nut-tree-fork/libnut-darwin');
-  else candidates.push('@nut-tree-fork/libnut-linux');
-  candidates.push('@nut-tree-fork/libnut');
-
-  for (const mod of candidates) {
+  // The platform module holds the native clicker. In packaged builds electron-builder nests it
+  // under @nut-tree-fork/libnut/node_modules, so a plain require() fails there and the old code
+  // fell back to the TypeScript wrapper (no mouseClick) → the app never clicked.
+  const platformMod = IS_WIN ? '@nut-tree-fork/libnut-win32'
+    : IS_MAC ? '@nut-tree-fork/libnut-darwin' : '@nut-tree-fork/libnut-linux';
+  const { createRequire } = require('module');
+  const requirers = [require];
+  for (const parent of ['@nut-tree-fork/libnut/package.json', '@nut-tree-fork/nut-js/package.json']) {
+    try { requirers.push(createRequire(require.resolve(parent))); } catch (_) { /* not installed */ }
+  }
+  try {
+    const libnutDir = path.dirname(require.resolve('@nut-tree-fork/libnut/package.json'));
+    requirers.push(createRequire(path.join(libnutDir, 'node_modules', '_')));
+  } catch (_) { /* ignore */ }
+  for (const req of requirers) {
     try {
-      const loaded = require(mod);
-      return loaded.libnut || loaded;
+      const loaded = req(platformMod);
+      const lib = loaded.libnut || loaded;
+      if (lib && typeof lib.mouseClick === 'function') { engineLog('libnut loaded: ' + platformMod); return lib; }
     } catch (_) { /* try next */ }
   }
   return null;
@@ -74,6 +101,7 @@ try {
   if (typeof libnut.setKeyboardDelay === 'function') libnut.setKeyboardDelay(0);
 } catch (e) {
   nutAvailable = false;
+  engineLog('click engine unavailable: ' + e.message);
   console.error('nut-js unavailable, running in simulation mode:', e.message);
 }
 
@@ -114,7 +142,7 @@ const DEFAULT_SETTINGS = {
   mouseButton: 'left',
   doubleClick: false,
   dutyCycle: 0,
-  language: 'en',
+  language: systemLang(),
   speedRandomization: { enabled: false, percent: 0 },
   limits: { enabled: false, mode: 'click', clicks: 1000, timeSeconds: 60 },
   maxCps: 1000,
@@ -168,13 +196,13 @@ const DEFAULT_SETTINGS = {
     customAccent: '#9ca3af',
     overlayPosition: 'top-right',
     overlayOpacity: 90,
-    uiMode: 'normal',
+    uiMode: 'compact',
     autoHideOnClick: false
   },
   keybinds: { simple: '1', advanced: '2', zones: '3', clickPoints: '4', settings: '5' },
   stopZones: {
     cornerStop: { enabled: true, sizes: [50, 50, 50, 50] },
-    edgeStop: { enabled: true, sizes: [40, 40, 40, 40] },
+    edgeStop: { enabled: false, sizes: [40, 40, 40, 40] },
     customZones: { enabled: false, zones: [] }
   },
   clickPoints: { enabled: false, points: [], stopWhenComplete: false },
@@ -241,7 +269,7 @@ function applyPartialSettings(partial) {
 }
 
 let settings = mergeLoadedSettings(loadJSON(SETTINGS_FILE, {}));
-const ENGINE_VERSION = 4;
+const ENGINE_VERSION = 6;
 const loadedEngine = Number(settings._engineVersion) || 0;
 if (loadedEngine < ENGINE_VERSION) {
   if (loadedEngine < 2) {
@@ -251,6 +279,13 @@ if (loadedEngine < ENGINE_VERSION) {
   }
   settings.rateMode = 'rate';
   if (settings.failsafe) settings.failsafe.enabled = false;
+  // v5: edge stop (40 px on every screen border) silently stopped the clicker → OFF by default
+  if (loadedEngine < 5 && settings.stopZones?.edgeStop) settings.stopZones.edgeStop.enabled = false;
+  // v6: compact bar becomes the default interface; "minimal" mode was removed; app follows the system language
+  if (loadedEngine < 6) {
+    settings.appearance = { ...settings.appearance, uiMode: 'compact', backgroundImage: '' };
+    if (settings.language === 'en' && systemLang() === 'fr') settings.language = 'fr';
+  }
   settings._engineVersion = ENGINE_VERSION;
   try { saveJSON(SETTINGS_FILE, settings); } catch (_) {}
 }
@@ -308,6 +343,22 @@ function send(channel, payload) {
 function sleep(ms) {
   if (ms <= 0) return Promise.resolve();
   return new Promise(r => setTimeout(r, ms));
+}
+
+/**
+ * Precise wait for the click loop. Windows timers tick every ~15.6 ms, so setTimeout(16)
+ * really waits ~31 ms (60 CPS became ~34 CPS). Sleep coarsely, then finish with setImmediate.
+ */
+const immediate = () => new Promise((r) => setImmediate(r));
+async function preciseSleep(ms) {
+  if (ms <= 0) return;
+  const end = performance.now() + ms;
+  const coarse = ms - 17;
+  if (coarse > 0) await sleep(coarse);
+  while (performance.now() < end) {
+    if (!clicking) return;
+    await immediate();
+  }
 }
 
 const CPS_WINDOW_SECONDS = [1, 5, 10, 15, 30, 60];
@@ -546,8 +597,22 @@ function applyAntiDetectJitter() {
   } catch (_) { /* ignore */ }
 }
 
-function performMouseClick(btnName) {
+let currentIntervalMs = 100;
+let clickErrors = 0;
+
+async function performMouseClick(btnName) {
   const btn = btnName === 'right' || btnName === 'middle' ? btnName : 'left';
+  const duty = Math.max(0, Math.min(95, Number(settings.dutyCycle) || 0));
+  const holdMs = duty > 0 ? Math.min(2000, currentIntervalMs * duty / 100) : 0;
+  if (holdMs >= 1 && typeof libnut.mouseToggle === 'function') {
+    const times = settings.doubleClick ? 2 : 1;
+    for (let i = 0; i < times; i++) {
+      libnut.mouseToggle('down', btn);
+      await sleep(settings.doubleClick ? holdMs / 2 : holdMs);
+      libnut.mouseToggle('up', btn);
+    }
+    return;
+  }
   if (settings.doubleClick) {
     libnut.mouseClick(btn, true);
     return;
@@ -555,17 +620,33 @@ function performMouseClick(btnName) {
   libnut.mouseClick(btn);
 }
 
-function doClick() {
+/** Electron gives DIP coordinates; libnut works in physical pixels on Windows. */
+function toPhysical(x, y) {
+  if (!IS_WIN) return { x, y };
+  try { return screen.dipToScreenPoint({ x, y }); } catch (_) { return { x, y }; }
+}
+
+/** True when the cursor is over our own window (avoid clicking our own Stop button). */
+function cursorOverOwnWindow() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return false;
+  if (currentView === 'cpstest') return false;
+  try {
+    const p = screen.getCursorScreenPoint();
+    const b = mainWindow.getBounds();
+    return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+  } catch (_) { return false; }
+}
+let currentView = 'advanced';
+
+async function doClick() {
   if (!nutAvailable || !libnut) {
-    sessionClicks++;
-    stats.totalClicks++;
-    recordClickTs();
-    bumpDailyClicks(1);
+    // never pretend to click: tell the user the native clicker is missing
+    stopClicking('Click engine unavailable (native module not loaded)');
     return;
   }
   try {
     if (settings.clickerType === 'keyboard') {
-      const key = String(settings.keyboardKey || 'space').toLowerCase();
+      const key = normalizeLibnutKey(String(settings.keyboardKey || 'space').toLowerCase()) || 'space';
       libnut.keyTap ? libnut.keyTap(key) : (libnut.keyToggle(key, 'down'), libnut.keyToggle(key, 'up'));
     } else if (settings.clickPoints.enabled && settings.clickPoints.points.length > 0) {
       const btnName = mouseBtnName();
@@ -573,16 +654,18 @@ function doClick() {
       const r = p.radius || 0;
       const x = p.x + (r ? Math.floor((Math.random() * 2 - 1) * r) : 0);
       const y = p.y + (r ? Math.floor((Math.random() * 2 - 1) * r) : 0);
-      libnut.moveMouse(x, y);
-      for (let i = 0; i < (p.clicks || 1); i++) performMouseClick(btnName);
+      const ph = toPhysical(x, y);
+      libnut.moveMouse(ph.x, ph.y);
+      for (let i = 0; i < (p.clicks || 1); i++) await performMouseClick(btnName);
       clickPointIndex++;
       if (settings.clickPoints.stopWhenComplete && clickPointIndex >= settings.clickPoints.points.length) {
         stopClicking('Click points complete');
         return;
       }
     } else {
+      if (cursorOverOwnWindow()) return;
       applyAntiDetectJitter();
-      performMouseClick(mouseBtnName());
+      await performMouseClick(mouseBtnName());
     }
     sessionClicks++;
     stats.totalClicks++;
@@ -590,6 +673,7 @@ function doClick() {
     bumpDailyClicks(1);
   } catch (e) {
     console.error('click error', e);
+    if (clickErrors++ < 5) engineLog('click error: ' + (e && e.stack || e));
   }
 }
 
@@ -676,7 +760,7 @@ async function clickLoop() {
     if (settings.burst?.enabled) {
       const n = Math.max(1, Math.min(500, Number(settings.burst.clicks) || 5));
       for (let i = 0; i < n && clicking && !paused; i++) {
-        if (pixelGateAllowsClick()) doClick();
+        if (pixelGateAllowsClick()) await doClick();
         const lim = checkSessionLimits();
         if (lim) { stopClicking(lim); break; }
       }
@@ -686,16 +770,20 @@ async function clickLoop() {
       nextClickAt = performance.now();
     } else {
       const intervalMs = Math.max(1, randomizedInterval(computeIntervalMs()));
+      currentIntervalMs = intervalMs;
       const now = performance.now();
       if (now < nextClickAt) {
-        await sleep(nextClickAt - now);
+        await preciseSleep(nextClickAt - now);
         if (!clicking || paused) continue;
       }
-      if (pixelGateAllowsClick()) doClick();
+      const clickAt = performance.now();
+      if (pixelGateAllowsClick()) await doClick();
       if (!clicking) break;
       const lim = checkSessionLimits();
       if (lim) { stopClicking(lim); break; }
-      nextClickAt = performance.now() + intervalMs;
+      // schedule from the planned time (not "now") so slow clicks don't drift the rate
+      nextClickAt = Math.max(clickAt, nextClickAt) + intervalMs;
+      if (performance.now() - nextClickAt > 250) nextClickAt = performance.now();
     }
 
     maybeSendStats(false);
@@ -720,7 +808,9 @@ function startClicking() {
     failsafeLastPos = { x: p.x, y: p.y };
   } catch (_) {}
   stats.clickingSessions++;
+  engineLog(`start: cps=${settings.cps} unit=${settings.rateUnit} mode=${settings.rateMode} btn=${settings.mouseButton} type=${settings.clickerType} interval=${computeIntervalMs().toFixed(1)}ms`);
   send('click-state', { clicking: true, paused: false });
+  refreshTray();
   syncOverlay();
   syncDiscord();
   if (settings.appearance?.autoHideOnClick && mainWindow && !mainWindow.isDestroyed()) {
@@ -731,6 +821,7 @@ function startClicking() {
 
 function stopClicking(reason) {
   if (!clicking && !paused) return;
+  engineLog(`stop: ${reason} (${sessionClicks} clicks)`);
   clicking = false;
   paused = false;
   clickTimestamps = [];
@@ -739,6 +830,7 @@ function stopClicking(reason) {
   stats.lastStopReason = reason || 'Stopped from hotkey';
   saveJSON(STATS_FILE, stats);
   send('click-state', { clicking: false, paused: false, reason: stats.lastStopReason, sessionClicks });
+  refreshTray();
   syncOverlay();
   syncDiscord();
   maybeSendStats(true);
@@ -839,14 +931,11 @@ function normalizeAccelerator(hotkeyStr) {
   return [...uniq, key].join('+');
 }
 
+// Hotkeys handled by the keyboard hook this round (main / panic / pause)
+let hookBindings = [];
 function ensureHoldHook() {
   if (holdHook) return holdHook;
-  holdHook = setupHoldHook({
-    getHotkeyParts: () => parseHotkeyParts(settings.hotkey),
-    onDown: () => { if (!clicking) startClicking(); },
-    onUp: () => { if (clicking) stopClicking('Relâché'); },
-    isHoldMode: () => settings.hotkeyMode === 'hold' && !macroRecording && !hotkeyCaptureActive
-  });
+  holdHook = setupKeyHook({ getBindings: () => hookBindings });
   return holdHook;
 }
 
@@ -861,27 +950,37 @@ function setHotkeyCaptureActive(active) {
   return { ok: true, capturing: false };
 }
 
+const hotkeyFailures = new Set();
+function tryRegister(accel, fn, label) {
+  let ok = false;
+  try { ok = globalShortcut.register(accel, fn); } catch (e) { ok = false; }
+  if (!ok) hotkeyFailures.add(`${label || accel}`);
+  return ok;
+}
+function reportHotkeyFailures() {
+  send('hotkey-status', { failed: Array.from(hotkeyFailures) });
+}
+
 function registerExtraHotkeys() {
   const hk = settings.hotkeys || DEFAULT_SETTINGS.hotkeys;
   const panicAccel = normalizeAccelerator(hk.panic || 'F12');
   const pauseAccel = normalizeAccelerator(hk.pause || 'F7');
-  if (panicAccel) {
-    try { globalShortcut.register(panicAccel, panicStop); } catch (e) {
-      console.error('Failed to register panic hotkey', panicAccel, e.message);
-    }
-  }
-  if (pauseAccel) {
-    try { globalShortcut.register(pauseAccel, togglePause); } catch (e) {
-      console.error('Failed to register pause hotkey', pauseAccel, e.message);
-    }
+  const hook = ensureHoldHook();
+  for (const [hkStr, accel, fn] of [[hk.panic || 'F12', panicAccel, panicStop], [hk.pause || 'F7', pauseAccel, togglePause]]) {
+    if (!accel) continue;
+    if (hook.available && hook.supports(hkStr) && !macroRecording) hookBindings.push({ hotkey: hkStr, onDown: fn });
+    else tryRegister(accel, fn, accel);
   }
 }
 
 function registerMainHotkey() {
   try { globalShortcut.unregisterAll(); } catch (e) {}
+  hotkeyFailures.clear();
+  hookBindings = [];
+  setTimeout(reportHotkeyFailures, 0);
   const hook = ensureHoldHook();
 
-  // Pendant la capture d’un nouveau raccourci, aucun hotkey ne doit rester actif
+  // Pendant la capture d'un nouveau raccourci, aucun hotkey ne doit rester actif
   if (hotkeyCaptureActive) {
     try { hook.stop(); } catch (_) {}
     return;
@@ -894,24 +993,32 @@ function registerMainHotkey() {
     return;
   }
 
-  if (settings.hotkeyMode === 'hold') {
-    try { hook.start(); } catch (_) {}
-    registerMacroShortcuts();
-    registerExtraHotkeys();
-    return;
-  }
-
-  try { hook.stop(); } catch (_) {}
-  const accel = normalizeAccelerator(settings.hotkey);
-  if (accel) {
-    try {
-      globalShortcut.register(accel, toggleClicking);
-    } catch (e) {
-      console.error('Failed to register hotkey', accel, e.message);
-    }
+  const hold = settings.hotkeyMode === 'hold';
+  const mainHk = settings.hotkey || 'F6';
+  if (hook.available && hook.supports(mainHk)) {
+    hookBindings.push(hold
+      ? { hotkey: mainHk, onDown: () => { if (!clicking) startClicking(); }, onUp: () => { if (clicking) stopClicking('Relâché'); } }
+      : { hotkey: mainHk, onDown: () => toggleClicking() });
+  } else if (!hold) {
+    const accel = normalizeAccelerator(mainHk);
+    if (accel) tryRegister(accel, toggleClicking, accel);
   }
   registerMacroShortcuts();
   registerExtraHotkeys();
+  if (hookBindings.length) {
+    try { hook.start(); } catch (_) {}
+    if (!hook.isRunning?.()) {
+      // hook could not start (e.g. Linux Wayland / macOS without Accessibility): fall back to globalShortcut
+      for (const b of hookBindings) {
+        if (b.onUp) continue;
+        const accel = normalizeAccelerator(b.hotkey);
+        if (accel) tryRegister(accel, b.onDown, accel);
+      }
+    }
+    engineLog('hotkeys via keyboard hook: ' + hookBindings.map((b) => b.hotkey).join(', ') + (hook.isRunning?.() ? '' : ' (hook failed, fallback)'));
+  } else {
+    try { hook.stop(); } catch (_) {}
+  }
 }
 
 function registerMacroShortcuts() {
@@ -919,11 +1026,7 @@ function registerMacroShortcuts() {
     if (!m.hotkey) continue;
     const accel = normalizeAccelerator(m.hotkey);
     if (!accel) continue;
-    try {
-      globalShortcut.register(accel, () => { runMacro(m.id); });
-    } catch (e) {
-      console.error('macro hotkey failed', accel, e.message);
-    }
+    tryRegister(accel, () => { runMacro(m.id); }, accel);
   }
 }
 
@@ -1050,14 +1153,14 @@ async function runMacro(id) {
         continue;
       }
       if (step.type === 'moveTo') {
-        libnut.moveMouse(Number(step.x) || 0, Number(step.y) || 0);
+        { const ph = toPhysical(Number(step.x) || 0, Number(step.y) || 0); libnut.moveMouse(ph.x, ph.y); }
         continue;
       }
       if (step.type === 'click') {
         const raw = String(step.button || 'left').toLowerCase();
         const btnName = raw === 'right' ? 'right' : raw === 'middle' ? 'middle' : 'left';
         if (step.x != null && step.y != null) {
-          libnut.moveMouse(Number(step.x), Number(step.y));
+          { const ph = toPhysical(Number(step.x), Number(step.y)); libnut.moveMouse(ph.x, ph.y); }
           await sleep(15);
         }
         libnut.mouseClick(btnName);
@@ -1104,9 +1207,11 @@ async function runMacro(id) {
 
 function createWindow() {
   const useTransparency = IS_WIN || IS_MAC;
+  const startMini = (settings.appearance?.uiMode || 'compact') === 'compact';
+  const startSize = startMini ? WINDOW_MINI : WINDOW_COMPACT;
   const opts = {
-    width: WINDOW_COMPACT.width,
-    height: WINDOW_COMPACT.height,
+    width: startSize.width,
+    height: startSize.height,
     resizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -1137,31 +1242,69 @@ function createWindow() {
 
   if (settings.windowPosition && settings.startup.rememberWindowPosition) {
     const { x, y } = settings.windowPosition;
-    if (typeof x === 'number' && typeof y === 'number') {
-      mainWindow.setPosition(x, y);
-    }
+    // only restore if that spot is still on a connected screen (unplugged monitor → centered)
+    const onScreen = typeof x === 'number' && typeof y === 'number' && screen.getAllDisplays().some((d) => {
+      const b = d.workArea;
+      return x + 60 >= b.x && x + 60 <= b.x + b.width && y + 20 >= b.y && y + 20 <= b.y + b.height;
+    });
+    if (onScreen) mainWindow.setPosition(x, y);
   }
 
   mainWindow.setResizable(false);
-  mainWindow.setMinimumSize(560, 420);
-  mainWindow.setSize(WINDOW_COMPACT.width, WINDOW_COMPACT.height);
+  mainWindow.setMinimumSize(startMini ? 640 : 560, startMini ? 120 : 420);
+  mainWindow.setSize(startSize.width, startSize.height);
+  let moveTimer = null;
+  mainWindow.on('moved', () => {
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const [x, y] = mainWindow.getPosition();
+      settings.windowPosition = { x, y };
+      saveJSON(SETTINGS_FILE, settings);
+    }, 500);
+  });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.webContents.on('did-finish-load', () => setTimeout(reportHotkeyFailures, 800));
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
     syncOverlay();
   });
 
-  mainWindow.on('close', () => {
+  mainWindow.on('close', (e) => {
     const [x, y] = mainWindow.getPosition();
     settings.windowPosition = { x, y };
     saveJSON(SETTINGS_FILE, settings);
+    // "Minimize to system tray": the ✕ button hides the window, the tray menu quits
+    if (!appQuitting && settings.startup?.minimizeToTray && tray) {
+      e.preventDefault();
+      mainWindow.hide();
+    }
+  });
+}
+
+// Only one LuLune at a time: several copies fight over the same hotkeys.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      showMainWindow();
+    }
   });
 }
 
 app.whenReady().then(() => {
   createWindow();
   registerMainHotkey();
+  setupTray();
+  applyRunOnStartup();
+  setupAutoUpdater();
+  // dev-only self test: start clicking for N ms (used to verify the engine end-to-end)
+  const selfTest = Number(process.env.LULUNE_SELFTEST || 0);
+  if (!app.isPackaged && selfTest > 0) {
+    setTimeout(() => { startClicking(); setTimeout(() => stopClicking('self test'), selfTest); }, 2500);
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -1182,7 +1325,22 @@ app.on('will-quit', () => {
   try { discordRpc.destroy(); } catch (_) {}
 });
 
+/** Why clicks / global hotkeys can't work on this system (shown in the UI), or ''. */
+function platformWarning() {
+  if (!nutAvailable) return 'engine';
+  if (process.platform === 'linux' && /wayland/i.test(process.env.XDG_SESSION_TYPE || '') && !process.env.DISPLAY) return 'wayland';
+  if (process.platform === 'linux' && /wayland/i.test(process.env.XDG_SESSION_TYPE || '')) return 'xwayland';
+  if (IS_MAC) {
+    try {
+      const { systemPreferences } = require('electron');
+      if (!systemPreferences.isTrustedAccessibilityClient(true)) return 'mac-accessibility';
+    } catch (_) { /* ignore */ }
+  }
+  return '';
+}
+
 ipcMain.handle('get-init-state', () => ({
+  platformWarning: platformWarning(),
   settings,
   presets,
   macros,
@@ -1191,14 +1349,78 @@ ipcMain.handle('get-init-state', () => ({
   platform: process.platform,
   version: APP_VERSION,
   changelog: CHANGELOG,
-  latestVersion: LATEST_VERSION,
-  discordUser: 'LuLune0193',
+  latestVersion: APP_VERSION,
+  discordUser: 'lulunegmd',
   language: settings.language || 'en',
   slots: Object.keys(settingsSlots)
 }));
 
+// ---------- Tray icon + run on startup ----------
+let tray = null;
+let appQuitting = false;
+app.on('before-quit', () => { appQuitting = true; });
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function refreshTray() {
+  if (!tray) return;
+  const fr = settings.language === 'fr';
+  const hk = String(settings.hotkey || 'F6').toUpperCase();
+  tray.setToolTip(`LuLune AutoClicker — ${clicking ? (paused ? (fr ? 'en pause' : 'paused') : 'ON') : 'OFF'} (${hk})`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: clicking ? (fr ? `Arrêter (${hk})` : `Stop (${hk})`) : (fr ? `Démarrer (${hk})` : `Start (${hk})`),
+      click: () => { if (clicking) stopClicking('Stopped from tray'); else toggleClicking(); } },
+    { label: fr ? 'Afficher LuLune' : 'Show LuLune', click: showMainWindow },
+    { type: 'separator' },
+    { label: fr ? 'Quitter' : 'Quit', click: () => { appQuitting = true; app.quit(); } }
+  ]));
+}
+
+function setupTray() {
+  try {
+    const iconFile = path.join(__dirname, 'assets', IS_MAC ? 'icon-32.png' : 'icon-64.png');
+    let img = nativeImage.createFromPath(iconFile);
+    img = img.resize({ width: IS_MAC ? 18 : 16, height: IS_MAC ? 18 : 16 });
+    tray = new Tray(img);
+    tray.on('click', showMainWindow);
+    refreshTray();
+  } catch (e) {
+    engineLog('tray unavailable: ' + e.message);
+    tray = null;
+  }
+}
+
+function applyRunOnStartup() {
+  const on = !!settings.startup?.runOnStartup;
+  try {
+    if (IS_WIN || IS_MAC) {
+      if (!app.isPackaged) return;
+      app.setLoginItemSettings({ openAtLogin: on });
+    } else {
+      // Linux: XDG autostart entry (AppImage path when packaged as AppImage)
+      const dir = path.join(app.getPath('home'), '.config', 'autostart');
+      const file = path.join(dir, 'lulune-autoclicker.desktop');
+      if (on && app.isPackaged) {
+        fs.mkdirSync(dir, { recursive: true });
+        const exe = process.env.APPIMAGE || process.execPath;
+        fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=LuLune AutoClicker\nExec="${exe}"\nX-GNOME-Autostart-enabled=true\n`);
+      } else if (!on && fs.existsSync(file)) {
+        fs.unlinkSync(file);
+      }
+    }
+  } catch (e) {
+    engineLog('run on startup failed: ' + e.message);
+  }
+}
+
 ipcMain.handle('update-settings', (e, partial) => {
   applyPartialSettings(partial);
+  if (partial && partial.startup) applyRunOnStartup();
   if (partial && partial.mouseButton != null) {
     settings.mouseButton = mouseBtnName();
   }
@@ -1213,6 +1435,7 @@ ipcMain.handle('update-settings', (e, partial) => {
   }
   saveJSON(SETTINGS_FILE, settings);
   registerMainHotkey();
+  refreshTray();
   if (mainWindow) mainWindow.setAlwaysOnTop(!!settings.behavior?.alwaysOnTop);
   syncOverlay();
   syncDiscord();
@@ -1220,13 +1443,24 @@ ipcMain.handle('update-settings', (e, partial) => {
 });
 
 ipcMain.handle('toggle-clicking', () => { toggleClicking(); return { clicking, paused }; });
+let uiStartTimer = null;
 ipcMain.handle('start-clicking', (_e, opts) => {
   const conf = settings.confirmHighCps || DEFAULT_SETTINGS.confirmHighCps;
   const cps = Number(settings.cps) || 0;
   if (conf.enabled && cps > (conf.threshold || 100) && !(opts && opts.confirmed)) {
     return { needsConfirm: true, threshold: conf.threshold || 100, cps, clicking, paused };
   }
+  if (opts && opts.delayMs > 0) {
+    // started with the mouse from the app: give time to move the cursor to the target
+    if (uiStartTimer) clearTimeout(uiStartTimer);
+    uiStartTimer = setTimeout(() => { uiStartTimer = null; startClicking(); }, Math.min(10000, opts.delayMs));
+    return { clicking, paused, countdownMs: opts.delayMs };
+  }
   startClicking();
+  return { clicking, paused };
+});
+ipcMain.handle('cancel-start', () => {
+  if (uiStartTimer) { clearTimeout(uiStartTimer); uiStartTimer = null; }
   return { clicking, paused };
 });
 ipcMain.handle('stop-clicking', () => { stopClicking('Stopped manually'); return { clicking, paused }; });
@@ -1620,14 +1854,80 @@ ipcMain.handle('macro-share-decode', (e, text) => {
 
 ipcMain.handle('get-changelog', () => CHANGELOG);
 
+function versionNewer(a, b) {
+  const pa = String(a).replace(/^v/, '').split('.').map(Number);
+  const pb = String(b).replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+}
+
+async function fetchLatestRelease() {
+  const res = await net.fetch(GITHUB_API_LATEST, { headers: { 'User-Agent': 'LuLuneAutoClicker', Accept: 'application/vnd.github+json' } });
+  if (!res.ok) throw new Error('GitHub HTTP ' + res.status);
+  const j = await res.json();
+  const latest = String(j.tag_name || '').replace(/^v/, '');
+  const asset = (j.assets || []).find((a) => {
+    const n = String(a.name || '');
+    if (IS_WIN) return /Setup\.exe$/i.test(n);
+    if (IS_MAC) return /\.dmg$/i.test(n) && n.includes(process.arch === 'arm64' ? 'arm64' : 'x64');
+    return /\.AppImage$/i.test(n);
+  });
+  return {
+    current: APP_VERSION,
+    latest: latest || APP_VERSION,
+    upToDate: !latest || !versionNewer(latest, APP_VERSION),
+    url: j.html_url || (GITHUB_URL + '/releases/latest'),
+    downloadUrl: asset ? asset.browser_download_url : (j.html_url || GITHUB_URL + '/releases/latest')
+  };
+}
+
+// ---------- Auto-update (electron-updater, GitHub releases) ----------
+// Windows installer (NSIS) and Linux AppImage update themselves; unsigned macOS builds and the
+// portable zips can't, so the renderer falls back to the "Download" banner for those.
+let updaterState = { state: 'idle' };
+function sendUpdate(patch) {
+  updaterState = { ...updaterState, ...patch };
+  send('update-status', updaterState);
+}
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+  let autoUpdater;
+  try { ({ autoUpdater } = require('electron-updater')); } catch (e) { engineLog('updater unavailable: ' + e.message); return; }
+  updaterState.managed = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-available', (i) => sendUpdate({ state: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (i) => sendUpdate({ state: 'ready', version: i.version }));
+  autoUpdater.on('update-not-available', () => sendUpdate({ state: 'none' }));
+  autoUpdater.on('error', (e) => { engineLog('updater error: ' + (e && e.message)); sendUpdate({ state: 'error', error: String(e && e.message || e) }); });
+  const check = () => autoUpdater.checkForUpdates().catch((e) => engineLog('update check failed: ' + e.message));
+  setTimeout(check, 4000);
+  setInterval(check, 3 * 60 * 60 * 1000);
+  ipcMain.handle('install-update', () => {
+    if (updaterState.state !== 'ready') return false;
+    saveJSON(SETTINGS_FILE, settings);
+    saveJSON(STATS_FILE, stats);
+    setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    return true;
+  });
+}
+ipcMain.handle('get-update-status', () => updaterState);
+
+ipcMain.handle('get-latest-release', async () => {
+  try { return await fetchLatestRelease(); } catch (e) { return { error: e.message, current: APP_VERSION, upToDate: true }; }
+});
+
 ipcMain.handle('check-updates', async () => {
-  const current = APP_VERSION;
-  const latest = LATEST_VERSION;
-  const upToDate = current === latest;
   try {
-    await shell.openExternal(GITHUB_URL);
-  } catch (_) { /* ignore */ }
-  return { current, latest, upToDate, url: GITHUB_URL };
+    const r = await fetchLatestRelease();
+    if (!r.upToDate) await shell.openExternal(r.url);
+    return r;
+  } catch (e) {
+    return { current: APP_VERSION, latest: APP_VERSION, upToDate: true, error: e.message, url: GITHUB_URL };
+  }
 });
 
 ipcMain.handle('copy-text', (e, text) => {
@@ -1714,9 +2014,18 @@ ipcMain.handle('win-close', () => mainWindow.close());
 ipcMain.handle('win-pin', (e, pinned) => mainWindow.setAlwaysOnTop(!!pinned));
 ipcMain.handle('set-hotkey-capture', (_e, active) => setHotkeyCaptureActive(active));
 
-ipcMain.handle('set-window-mode', (_e, mode) => {
+ipcMain.handle('set-window-mode', (_e, mode, view, height) => {
+  if (view) currentView = String(view);
   if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
   // compact = catégorie AutoClick (souris) uniquement
+  if (mode === 'mini') {
+    try {
+      const h = Math.max(120, Math.min(400, Number(height) || WINDOW_MINI.height));
+      mainWindow.setMinimumSize(640, 120);
+      mainWindow.setSize(WINDOW_MINI.width, h, true);
+      return { ok: true, mode: 'mini' };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
   const compact = mode === 'compact';
   const w = compact ? WINDOW_COMPACT.width : WINDOW_WIDTH;
   const h = compact ? WINDOW_COMPACT.height : WINDOW_HEIGHT;

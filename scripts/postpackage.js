@@ -38,7 +38,7 @@ if (platform === 'win') {
       '2. Double-click Launch-Windows.vbs (recommended, no terminal)',
       '3. Or run LuLuneAutoClicker.exe directly',
       '',
-      'Discord: LuLune0193'
+      'Discord: lulunegmd'
     ]);
   }
 } else if (platform === 'mac') {
@@ -56,7 +56,7 @@ if (platform === 'win') {
       'Apple Silicon: prefer the arm64 build (npm run package:mac:arm64)',
       'Intel: build x64 (npm run package:mac)',
       '',
-      'Discord: LuLune0193'
+      'Discord: lulunegmd'
     ]);
   }
 } else if (platform === 'linux') {
@@ -73,7 +73,7 @@ if (platform === 'win') {
       '2. X11 session recommended (Wayland may block clicks)',
       '3. Useful dependencies: libX11, libXtst, xdotool (optional for window detection)',
       '',
-      'Discord: LuLune0193'
+      'Discord: lulunegmd'
     ]);
   }
 }

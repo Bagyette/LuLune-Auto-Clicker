@@ -1,17 +1,19 @@
-let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '1.3.0', discordUser: 'LuLune0193' };
+let state = { settings: {}, presets: [], macros: [], stats: {}, changelog: [], version: '2.0.1', discordUser: 'lulunegmd' };
 let recording = false;
 let recordedSteps = [];
 let editingMacroId = null;
 let audioCtx = null;
 
-function $(sel) { return document.querySelector(sel); }
+// Removed settings (background image, slots, tutorial…) leave old handlers behind:
+// return a detached dummy element instead of null so they stay harmless.
+function $(sel) { return document.querySelector(sel) || document.createElement('div'); }
 function $$(sel) { return Array.from(document.querySelectorAll(sel)); }
 
 async function init() {
   state = await window.api.getInit();
   state.slots = state.slots || [];
   applyTheme(state.settings?.appearance?.theme || 'green');
-  applyUiMode(state.settings?.appearance?.uiMode || 'normal');
+  applyUiMode(state.settings?.appearance?.uiMode || 'compact');
   applySettingsToUI();
   applyLanguage();
   renderPresets();
@@ -55,7 +57,19 @@ async function init() {
     updateCpsSourceBadge();
     if (!cpsTest.active) syncCpsTestScoresFromStats();
   });
+  window.api.onHotkeyStatus?.((d) => {
+    state.hotkeyFailed = (d && d.failed) || [];
+    updateStartStopUI(state.stats?.clicking, state.stats?.paused);
+    if (state.hotkeyFailed.length) {
+      const mid = $('#statusbar-mid');
+      if (mid) mid.textContent = L(`⚠ ${state.hotkeyFailed.join(', ')} already used by another app — pick another hotkey`,
+        `⚠ ${state.hotkeyFailed.join(', ')} déjà utilisé par une autre app — choisis un autre raccourci`);
+    }
+  });
+  checkForUpdateBanner();
+  showPlatformWarning(state.platformWarning);
   window.api.onClickState((d) => {
+    if (d.clicking && startCountdown) { clearInterval(startCountdown); startCountdown = null; }
     updateStartStopUI(d.clicking, d.paused);
     if (!d.paused) playClickSound(!!d.clicking);
     if (d.reason) {
@@ -123,8 +137,33 @@ function applyLanguage() {
   updateStartStopUI(!!state.stats?.clicking, !!state.stats?.paused);
 }
 
+function L(en, fr) { return (state.settings?.language || 'en') === 'fr' ? fr : en; }
+
+let currentView = 'advanced';
 function applyUiMode(mode) {
+  if (mode === 'minimal') mode = 'compact';
+  const wasCompact = document.body.classList.contains('ui-compact');
   document.body.classList.toggle('ui-minimal', mode === 'minimal');
+  document.body.classList.toggle('ui-compact', mode === 'compact');
+  $('#compact-btn')?.classList.toggle('active-nav', mode === 'compact');
+  if (mode === 'compact') {
+    if (currentView === 'advanced' || currentView === 'simple') switchView('simple');
+  } else if (wasCompact && currentView === 'simple') {
+    switchView('advanced');
+  }
+}
+
+/** Height of the compact bar = titlebar + its 2 rows + banner + statusbar. */
+function miniHeight() {
+  const parts = ['#titlebar', '#statusbar'];
+  let h = 0;
+  parts.forEach((s) => { const el = $(s); if (el) h += el.getBoundingClientRect().height; });
+  ['#update-banner', '#platform-warning'].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el && !el.classList.contains('hidden')) h += el.getBoundingClientRect().height;
+  });
+  $$('#view-simple .row-panel').forEach((p) => { h += p.getBoundingClientRect().height + 8; });
+  return Math.ceil(h + 14);
 }
 
 function playBeep(freq, dur, type = 'sine') {
@@ -362,6 +401,8 @@ function extractImagePalette(url) {
 async function applyAppearance(livePartial) {
   const token = ++appearanceApplyToken;
   const a = { ...(state.settings?.appearance || {}), ...(livePartial || {}) };
+  // v2: background image / opacity / blur / image colors were removed from the UI
+  Object.assign(a, { backgroundImage: '', backgroundOpacity: 100, backgroundImageOpacity: 0, panelOpacity: 100, panelBlur: 0, matchImageColors: false });
   const root = document.documentElement;
   const app = $('#app');
   const layer = $('#bg-layer');
@@ -538,6 +579,9 @@ function updateStartStopUI(clicking, paused) {
   if (isOn && isPaused) statusText = tr('status.paused');
   else if (isOn) statusText = tr('status.clicking');
   else statusText = `${tr('status.ready')} — <b id="hotkey-display">${(state.settings.hotkey || 'F6').toUpperCase()}</b>`;
+  const mainHkTaken = !isOn && (state.hotkeyFailed || []).some((k) => k.toLowerCase() === String(state.settings.hotkey || 'F6').toLowerCase());
+  if (mainHkTaken) statusText = L(`<span class="warn">⚠ ${(state.settings.hotkey || 'F6').toUpperCase()} is used by another app — change the hotkey or use the button</span>`,
+    `<span class="warn">⚠ ${(state.settings.hotkey || 'F6').toUpperCase()} est pris par une autre app — change le raccourci ou utilise le bouton</span>`);
   ['#start-stop-btn', '#start-stop-btn-adv'].forEach((sel) => {
     const btn = $(sel);
     if (!btn) return;
@@ -552,7 +596,8 @@ function updateStartStopUI(clicking, paused) {
   const big = $('#big-status');
   if (big) big.innerHTML = statusText;
   const bigAdv = $('#big-status-adv');
-  if (bigAdv) {
+  if (bigAdv && mainHkTaken) bigAdv.innerHTML = statusText;
+  else if (bigAdv) {
     bigAdv.innerHTML = (isOn && isPaused)
       ? tr('status.paused')
       : (isOn
@@ -887,7 +932,34 @@ function bindConfirmCpsModal() {
   $('#confirm-cps-cancel')?.addEventListener('click', () => close(false));
 }
 
+let startCountdown = null;
+function cancelStartCountdown() {
+  if (!startCountdown) return false;
+  clearInterval(startCountdown);
+  startCountdown = null;
+  window.api.cancelStart?.();
+  updateStartStopUI(false, false);
+  return true;
+}
+async function startWithCountdown() {
+  const DELAY = 0; // instant start (the engine never clicks on LuLune's own window)
+  const r = await window.api.startClicking({ confirmed: true, delayMs: DELAY });
+  if (!r || !r.countdownMs) { updateStartStopUI(r?.clicking, r?.paused); return; }
+  const end = Date.now() + r.countdownMs;
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    const txt = L(`Starting in ${left}s — move your mouse to the target`, `Démarrage dans ${left}s — place ta souris sur la cible`);
+    ['#big-status', '#big-status-adv'].forEach((s) => { const el = $(s); if (el) el.textContent = txt; });
+    const mid = $('#statusbar-mid'); if (mid) mid.textContent = txt;
+    ['#start-stop-btn', '#start-stop-btn-adv'].forEach((s) => { const b = $(s); if (b) { b.textContent = L('Cancel', 'Annuler'); b.classList.add('stop'); } });
+    if (Date.now() >= end) { clearInterval(startCountdown); startCountdown = null; }
+  };
+  startCountdown = setInterval(tick, 200);
+  tick();
+}
+
 async function requestStartOrToggle() {
+  if (cancelStartCountdown()) return;
   const clicking = !!state.stats?.clicking;
   if (clicking) {
     const r = await window.api.toggleClicking();
@@ -897,12 +969,68 @@ async function requestStartOrToggle() {
   if (needsHighCpsConfirm()) {
     const ok = await askHighCpsConfirm();
     if (!ok) return;
-    const r = await window.api.startClicking({ confirmed: true });
-    updateStartStopUI(r.clicking, r.paused);
-    return;
   }
-  const r = await window.api.toggleClicking();
-  updateStartStopUI(r.clicking, r.paused);
+  await startWithCountdown();
+}
+
+function showPlatformWarning(w) {
+  if (!w) return;
+  const msg = {
+    engine: L('Click engine could not load — reinstall LuLune (details in engine.log).', 'Le moteur de clic n\'a pas pu se charger — réinstalle LuLune (détails dans engine.log).'),
+    wayland: L('Wayland session: clicks and global hotkeys need an X11 session (log out → "on Xorg").', 'Session Wayland : les clics et raccourcis globaux demandent une session X11 (déconnexion → « sur Xorg »).'),
+    xwayland: L('Wayland session: clicks only work over X11/XWayland apps. Use an Xorg session for full support.', 'Session Wayland : les clics ne marchent que sur les apps X11/XWayland. Utilise une session Xorg pour tout faire marcher.'),
+    'mac-accessibility': L('macOS: allow LuLune in System Settings → Privacy & Security → Accessibility, then restart it.', 'macOS : autorise LuLune dans Réglages Système → Confidentialité et sécurité → Accessibilité, puis relance-la.')
+  }[w];
+  if (!msg) return;
+  const el = $('#platform-warning');
+  el.textContent = '⚠ ' + msg;
+  el.classList.remove('hidden');
+  if (currentView === 'simple' && document.body.classList.contains('ui-compact')) switchView('simple');
+}
+
+// ---------- UPDATE BANNER (BlurAutoClicker style) ----------
+function showBanner(html, primary, secondary) {
+  const banner = $('#update-banner');
+  if (!banner) return;
+  $('#update-banner-text').innerHTML = html;
+  const p = $('#update-download-btn'), c = $('#update-changes-btn');
+  p.style.display = primary ? '' : 'none';
+  c.style.display = secondary ? '' : 'none';
+  if (primary) { p.textContent = primary.label; p.onclick = primary.onClick; p.disabled = !!primary.disabled; }
+  if (secondary) { c.textContent = secondary.label; c.onclick = secondary.onClick; }
+  $('#update-close-btn').onclick = () => { banner.classList.add('hidden'); if (currentView === 'simple') switchView('simple'); };
+  const wasHidden = banner.classList.contains('hidden');
+  banner.classList.remove('hidden');
+  if (wasHidden && currentView === 'simple' && document.body.classList.contains('ui-compact')) switchView('simple');
+}
+
+let latestRelease = null;
+function renderUpdateStatus(u) {
+  const cur = state.version || '';
+  if (!u) return;
+  if (u.state === 'downloading') {
+    showBanner(`<b>v${cur}</b> → <b class="accent-text">v${u.version || latestRelease?.latest || ''}</b> · ${L('downloading', 'téléchargement')} ${u.percent || 0}%`, null, null);
+  } else if (u.state === 'ready') {
+    showBanner(`<b class="accent-text">v${u.version}</b> ${L('is ready', 'est prête')}`,
+      { label: L('Restart and update', 'Redémarrer et mettre à jour'), onClick: () => window.api.installUpdate() },
+      latestRelease ? { label: L('Preview changes', 'Voir les changements'), onClick: () => window.api.openExternal(latestRelease.url) } : null);
+  } else if (u.state === 'error' && latestRelease && !latestRelease.upToDate) {
+    // self-update not possible here (portable zip, unsigned macOS…): manual download
+    showBanner(`<b>v${latestRelease.current}</b> → <b class="accent-text">v${latestRelease.latest}</b>`,
+      { label: L('Download', 'Télécharger'), onClick: () => window.api.openExternal(latestRelease.downloadUrl || latestRelease.url) },
+      { label: L('Preview changes', 'Voir les changements'), onClick: () => window.api.openExternal(latestRelease.url) });
+  }
+}
+
+async function checkForUpdateBanner() {
+  window.api.onUpdateStatus?.((u) => renderUpdateStatus(u));
+  latestRelease = await window.api.getLatestRelease?.();
+  const u = await window.api.getUpdateStatus?.();
+  if (u && u.state !== 'idle' && u.state !== 'none') { renderUpdateStatus(u); return; }
+  // dev / unsupported builds: plain download banner
+  if (latestRelease && !latestRelease.error && !latestRelease.upToDate && !(u && u.managed)) {
+    renderUpdateStatus({ state: 'error' });
+  }
 }
 
 // ---------- NAV ----------
@@ -916,9 +1044,12 @@ function bindNav() {
     'nav-cpstest': 'cpstest'
   };
   Object.entries(map).forEach(([btnId, view]) => {
-    $('#' + btnId)?.addEventListener('click', () => switchView(view));
+    $('#' + btnId)?.addEventListener('click', () => {
+      const compact = document.body.classList.contains('ui-compact');
+      switchView(view === 'advanced' && compact ? 'simple' : view);
+    });
   });
-  switchView('advanced');
+  switchView(document.body.classList.contains('ui-compact') ? 'simple' : 'advanced');
   document.addEventListener('keydown', (e) => {
     const kb = state.settings.keybinds;
     if (!kb) return;
@@ -949,15 +1080,28 @@ function switchView(view) {
     points: 'nav-points',
     cpstest: 'nav-cpstest'
   };
+  if (view === 'simple') $('#nav-advanced')?.classList.add('active-nav');
   if (navMap[view]) $('#' + navMap[view])?.classList.add('active-nav');
+  currentView = view;
+  if (document.body.classList.contains('ui-compact') && view === 'simple') {
+    // BlurAutoClicker-style compact bar
+    requestAnimationFrame(() => window.api.setWindowMode?.('mini', view, miniHeight()));
+    return;
+  }
   // AutoClick (souris) = fenêtre compacte ; le reste = plus large
   const compact = view === 'advanced' || view === 'simple';
-  window.api.setWindowMode?.(compact ? 'compact' : 'full');
+  window.api.setWindowMode?.(compact ? 'compact' : 'full', view);
 }
 
 function bindTitlebar() {
   $('#min-btn').addEventListener('click', () => window.api.winMinimize());
   $('#close-btn').addEventListener('click', () => window.api.winClose());
+  $('#compact-btn')?.addEventListener('click', () => {
+    const next = document.body.classList.contains('ui-compact') ? 'normal' : 'compact';
+    applyUiMode(next);
+    syncSegment('uimode-segment', next);
+    pushSettings({ appearance: { ...state.settings.appearance, uiMode: next } });
+  });
   let pinned = false;
   $('#pin-btn').addEventListener('click', () => { pinned = !pinned; window.api.winPin(pinned); $('#pin-btn').classList.toggle('active-nav', pinned); });
 }
@@ -1034,8 +1178,16 @@ function bindSimple() {
   bindSegmented('max-cps-segment', (v) => pushSettings({ maxCps: Number(v) }));
   $('#duty-cycle-input').addEventListener('change', (e) => pushSettings({ dutyCycle: Number(e.target.value) }));
   $('#speed-random-input').addEventListener('change', (e) => pushSettings({ speedRandomization: { ...state.settings.speedRandomization, percent: Number(e.target.value), enabled: Number(e.target.value) > 0 } }));
-  $('#clicker-type-btn').addEventListener('click', () => { $('#clicker-type-btn').classList.add('active'); $('#clicker-type-kb-btn').classList.remove('active'); pushSettings({ clickerType: 'mouse' }); });
-  $('#clicker-type-kb-btn').addEventListener('click', () => { $('#clicker-type-kb-btn').classList.add('active'); $('#clicker-type-btn').classList.remove('active'); pushSettings({ clickerType: 'keyboard' }); });
+  $('#clicker-type-btn').addEventListener('click', () => { $('#clicker-type-btn').classList.add('active'); $('#clicker-type-kb-btn').classList.remove('active'); document.body.classList.remove('kb-mode'); pushSettings({ clickerType: 'mouse' }); });
+  $('#clicker-type-kb-btn').addEventListener('click', () => { $('#clicker-type-kb-btn').classList.add('active'); $('#clicker-type-btn').classList.remove('active'); document.body.classList.add('kb-mode'); pushSettings({ clickerType: 'keyboard' }); });
+  // key to spam in keyboard mode (no modifiers: a single key)
+  $('#kb-key-input').addEventListener('click', () => {
+    captureNextKey('#kb-key-input', (combo) => {
+      const key = String(combo).split('+').pop().trim().toLowerCase();
+      $('#kb-key-input').value = key;
+      pushSettings({ keyboardKey: key });
+    });
+  });
   $('#start-stop-btn').addEventListener('click', () => requestStartOrToggle());
   $('#start-stop-btn-adv')?.addEventListener('click', () => requestStartOrToggle());
 }
@@ -1145,7 +1297,7 @@ function captureNextKey(inputSel, onDone) {
   const input = typeof inputSel === 'string' ? $(inputSel) : inputSel;
   if (!input) return;
   const prev = input.value;
-  input.value = 'Press a key… (Esc = cancel)';
+  input.value = 'Press a key…';
   input.classList.add('capturing');
   // Coupe F6 / panic / pause / macros le temps de choisir la nouvelle touche
   window.api.setHotkeyCapture?.(true);
@@ -1188,7 +1340,7 @@ function bindSupportLinks() {
 }
 
 function bindDiscord() {
-  const user = state.discordUser || 'LuLune0193';
+  const user = state.discordUser || 'lulunegmd';
   const label = $('#discord-user');
   if (label) label.textContent = user;
   const copy = async () => {
@@ -1978,7 +2130,7 @@ function bindMaintenance() {
 
 // ---------- PRESETS ----------
 function bindPresetsUI() {
-  $('#save-preset-btn').addEventListener('click', async () => {
+  $('#save-preset-btn')?.addEventListener('click', async () => {
     const name = $('#preset-name-input').value.trim();
     if (!name) return;
     state.presets = await window.api.savePreset({ name, settings: state.settings });
@@ -2010,6 +2162,7 @@ function bindPresetsUI() {
 }
 function renderPresets() {
   const list = $('#presets-list');
+  if (!list) return;
   if (!list) return;
   if (!state.presets.length) { list.innerHTML = '<div class="empty-hint">No presets.</div>'; return; }
   list.innerHTML = state.presets.map(p => `
@@ -2116,7 +2269,9 @@ function applySettingsToUI() {
   renderProcessList();
   renderSlots();
   updateStatsUI();
-  applyUiMode(s.appearance?.uiMode || 'normal');
+  applyUiMode(s.appearance?.uiMode || 'compact');
+  document.body.classList.toggle('kb-mode', s.clickerType === 'keyboard');
+  if (document.querySelector('#kb-key-input')) $('#kb-key-input').value = s.keyboardKey || 'space';
 
   syncSegment('max-cps-segment', s.maxCps);
   syncSegment('mouse-btn-segment', s.mouseButton || 'left');

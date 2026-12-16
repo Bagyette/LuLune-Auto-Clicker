@@ -21,6 +21,6 @@ Personal stats/settings stay in AppData — the ZIP does not include your data.
 
 ### Notes
 - macOS (Apple Silicon + Intel) and Linux (x64) builds are ready to use — no compiling needed.
-- Discord contact: **LuLune0193**
+- Discord contact: **lulunegmd**
 
 **Full changelog:** see in-app Settings → Changelog, or `website/downloads/RELEASE-NOTES-v1.4.1.txt`.

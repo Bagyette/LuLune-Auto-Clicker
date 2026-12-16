@@ -25,6 +25,35 @@ const GAME_PRESETS = [
 
 const CHANGELOG = [
   {
+    v: '2.0.1',
+    title: 'Clicker fixed, auto-update, compact bar, new logo',
+    items: [
+      'Auto-update: new GitHub releases download in the background, then "Restart and update" (Windows installer & Linux AppImage; macOS gets a download link).',
+      'F-key hotkeys work again: F6 / F7 / F12 go through a keyboard hook, so they still fire when another app (another clicker, an old copy) holds the same key.',
+      'Only one LuLune can run at a time (several copies were fighting over F6).',
+      'Precise timing: 60 CPS really gives 60 clicks/s (Windows timers made it ~34).',
+      'Engine log (engine.log in the data folder) to diagnose click problems.',
+      'Presets removed and main view simplified (no hints, no platform panel).',
+      'Instant start (no more countdown) — clicks never land on LuLune itself.',
+      'Compact bar is the default interface, with an ON badge while clicking and the key field in keyboard mode.',
+      'Tray icon (start/stop, show, quit), working "Minimize to tray" and "Run on startup"; window position is kept and checked against connected screens.',
+      'Follows the system language (French/English) and warns on Wayland or when macOS Accessibility is missing.',
+      'Removed: background image, opacity/blur, colors from image, active icon, footer, Minimal mode, backups (slots), tutorial and options that did nothing.',
+      'Socials with logos: YouTube @lulunegmd, Twitch lulunegmd, GitHub LuLuneGMD, project page, Discord lulunegmd.',
+      'The Windows installer closes running LuLune copies before installing.',
+      'Clicker fixed: the "edge stop" (40 px on every screen border) was ON by default and silently stopped clicking — it is now OFF (corner stop stays ON).',
+      'Hold % (duty cycle) is now really applied: the button stays pressed for that share of each interval.',
+      'Start button: 2 s countdown so the clicker no longer clicks its own window (and never clicks inside the app while running).',
+      'Steadier timing: clicks are scheduled from the planned time, so the real CPS matches the setting.',
+      'Hotkeys already taken by another app (e.g. F6 used by another clicker) are now shown instead of failing silently.',
+      'Click points / macros land on the right pixel on scaled displays (125 %, 150 %…).',
+      'New compact bar (BlurAutoClicker style): title bar button or Appearance → UI mode → Compact.',
+      'Real update check against GitHub releases + update banner with "Download and install".',
+      'New logo (crescent moon + cursor) and a calmer, more minimal look.',
+      'Builds for Windows, macOS (Intel + Apple Silicon) and Linux via GitHub Actions.'
+    ]
+  },
+  {
     v: '1.4.1',
     title: 'UI polish, Discord Presence, opacity, and builds',
     items: [
@@ -84,7 +113,7 @@ const CHANGELOG = [
       'Light anti-detection: small interval jitter + tiny mouse offset (optional).',
       'First-launch tutorial + detailed version history in Settings → Changelog.',
       '14-day click chart and richer stats (live CPS, sessions, total time).',
-      'Discord LuLune0193: button to copy the username (no Ko-fi).',
+      'Discord lulunegmd: button to copy the username (no Ko-fi).',
       'Check for updates: opens the project GitHub from the app.',
       'Wider window and fixed scrolling so Zones, Points, and Settings show all content.'
     ]
@@ -271,19 +300,28 @@ function checkSafetyStops(settings, cursor, displayBounds) {
   return null;
 }
 
-function setupHoldHook({ getHotkeyParts, onDown, onUp, isHoldMode }) {
+/**
+ * Global keyboard hook (uiohook) for the clicker hotkeys.
+ * A low-level hook sees F6 & co even when another app (another clicker, an old copy)
+ * already registered the same key with RegisterHotKey — globalShortcut fails silently there.
+ * getBindings() → [{ hotkey: 'F6', onDown(), onUp?() }]
+ */
+function setupKeyHook({ getBindings }) {
   let uIOhook = null;
   let UiohookKey = null;
   try {
     ({ uIOhook, UiohookKey } = require('uiohook-napi'));
   } catch (_) {
-    return { start() {}, stop() {}, available: false };
+    return { start() {}, stop() {}, supports() { return false; }, available: false };
   }
 
   const keyMap = {
     f1: UiohookKey.F1, f2: UiohookKey.F2, f3: UiohookKey.F3, f4: UiohookKey.F4,
     f5: UiohookKey.F5, f6: UiohookKey.F6, f7: UiohookKey.F7, f8: UiohookKey.F8,
     f9: UiohookKey.F9, f10: UiohookKey.F10, f11: UiohookKey.F11, f12: UiohookKey.F12,
+    f13: UiohookKey.F13, f14: UiohookKey.F14, f15: UiohookKey.F15, f16: UiohookKey.F16,
+    f17: UiohookKey.F17, f18: UiohookKey.F18, f19: UiohookKey.F19, f20: UiohookKey.F20,
+    f21: UiohookKey.F21, f22: UiohookKey.F22, f23: UiohookKey.F23, f24: UiohookKey.F24,
     a: UiohookKey.A, b: UiohookKey.B, c: UiohookKey.C, d: UiohookKey.D, e: UiohookKey.E,
     f: UiohookKey.F, g: UiohookKey.G, h: UiohookKey.H, i: UiohookKey.I, j: UiohookKey.J,
     k: UiohookKey.K, l: UiohookKey.L, m: UiohookKey.M, n: UiohookKey.N, o: UiohookKey.O,
@@ -292,14 +330,16 @@ function setupHoldHook({ getHotkeyParts, onDown, onUp, isHoldMode }) {
     '1': UiohookKey['1'], '2': UiohookKey['2'], '3': UiohookKey['3'], '4': UiohookKey['4'],
     '5': UiohookKey['5'], '6': UiohookKey['6'], '7': UiohookKey['7'], '8': UiohookKey['8'],
     '9': UiohookKey['9'], '0': UiohookKey['0'],
-    space: UiohookKey.Space, escape: UiohookKey.Escape
+    space: UiohookKey.Space, escape: UiohookKey.Escape, esc: UiohookKey.Escape,
+    tab: UiohookKey.Tab, enter: UiohookKey.Enter, insert: UiohookKey.Insert, delete: UiohookKey.Delete,
+    home: UiohookKey.Home, end: UiohookKey.End, pageup: UiohookKey.PageUp, pagedown: UiohookKey.PageDown,
+    capslock: UiohookKey.CapsLock, backquote: UiohookKey.Backquote
   };
 
   let running = false;
-  let pressed = false;
+  const held = new Set();
 
-  function matches(e) {
-    const parts = getHotkeyParts();
+  function matches(parts, e) {
     if (!parts || !parts.key) return false;
     const code = keyMap[parts.key];
     if (code == null || e.keycode !== code) return false;
@@ -311,26 +351,41 @@ function setupHoldHook({ getHotkeyParts, onDown, onUp, isHoldMode }) {
   }
 
   const onKeyDown = (e) => {
-    if (!isHoldMode()) return;
-    if (!matches(e) || pressed) return;
-    pressed = true;
-    onDown();
+    for (const b of getBindings()) {
+      const parts = parseHotkeyParts(b.hotkey);
+      if (!matches(parts, e)) continue;
+      const id = parts.key;
+      if (held.has(id)) continue; // ignore key auto-repeat
+      held.add(id);
+      try { b.onDown(); } catch (_) {}
+    }
   };
   const onKeyUp = (e) => {
-    if (!isHoldMode()) return;
-    if (!matches(e)) return;
-    pressed = false;
-    onUp();
+    for (const b of getBindings()) {
+      const parts = parseHotkeyParts(b.hotkey);
+      const code = keyMap[parts.key];
+      if (code == null || e.keycode !== code) continue;
+      held.delete(parts.key);
+      if (b.onUp) { try { b.onUp(); } catch (_) {} }
+    }
   };
 
   return {
     available: true,
+    supports(hotkey) {
+      const parts = parseHotkeyParts(hotkey);
+      return !!parts.key && keyMap[parts.key] != null;
+    },
     start() {
       if (running) return;
       uIOhook.on('keydown', onKeyDown);
       uIOhook.on('keyup', onKeyUp);
-      try { uIOhook.start(); running = true; } catch (_) {}
+      try { uIOhook.start(); running = true; } catch (_) {
+        uIOhook.off('keydown', onKeyDown);
+        uIOhook.off('keyup', onKeyUp);
+      }
     },
+    isRunning() { return running; },
     stop() {
       try {
         uIOhook.off('keydown', onKeyDown);
@@ -338,7 +393,7 @@ function setupHoldHook({ getHotkeyParts, onDown, onUp, isHoldMode }) {
         uIOhook.stop();
       } catch (_) {}
       running = false;
-      pressed = false;
+      held.clear();
     }
   };
 }
@@ -363,6 +418,6 @@ module.exports = {
   openZoneDrawer,
   getForegroundApp,
   checkSafetyStops,
-  setupHoldHook,
+  setupKeyHook,
   parseHotkeyParts
 };
